@@ -4,5 +4,6 @@
   "kinds": "synth",
   "cheat": "https://fm2000.disorientator.workers.dev/help",
   "image": "docs/fm2000-card.png",
-  "sounds": "own"
+  "sounds": "own",
+  "verify": "hub-cfec24ab"
 }
