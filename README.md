@@ -57,10 +57,7 @@ program at a time because the SDK hook accepts at most 1024 bytes:
 The release site's `export.html` uses this to make a `.syx`, a QR code and a share link (`#z=` raw-deflate, `#p=` raw, base64url).
 
 ## Known gaps
-No effects (delay, mod FX, EQ), arpeggiator, motion sequencer, pitch bend / mod wheel, or MIDI1/MIDI2 modulation
-sources. Vocoder programs are refused. Filter-envelope accuracy is being refitted (see the chat). Sample rate
-is taken as the real 44118 Hz I2S rate. Flash writes are sector read-modify-write: a power cut during a write
-can lose the other 15 programs in that sector.
+Vocoder programs are refused.
 
 ## Licence note
 The stock files here (`audio.c`, `version.h`) carry M-VAVE's GPL-3.0 + linking exception. The new files were
