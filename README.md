@@ -1,3 +1,15 @@
+# FM-2000
+
+Unofficial community firmware for the M-VAVE FM-1 that emulates the Korg MS2000.
+Built on M-VAVE's fm1_open. Not affiliated with M-VAVE or Korg.
+
+Flasher, bank uploader, patch export and help: https://fm2000.disorientator.workers.dev/
+
+FM-2000 is the product name; the source uses the internal codename "MS1"
+(app/ms1/, Make-MS1-Release.ps1, and the MS1 SysEx ID).
+
+Licence: GPLv3 with the FM1 SDK linking exception (see LICENSE.md and THIRD_PARTY.md).
+
 # FM-2000 (internal name MS-1) for the M-VAVE FM-1: device sources (first test build)
 
 Status: **written and host-tested, never compiled for the FM-1.** The JieLi toolchain is not reachable
