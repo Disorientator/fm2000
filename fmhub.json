@@ -1,0 +1,8 @@
+{
+  "what": "MS2000-style synthesizer for the FM-1: 4-voice polyphony, dual timbres, filters, FX, arpeggiator, motion sequencer, and 128 programs. Includes a 64-preset bank.",
+  "author": "Disorientator",
+  "kinds": "synth",
+  "cheat": "https://fm2000.disorientator.workers.dev/help",
+  "image": "docs/fm2000-card.png",
+  "sounds": "own"
+}
