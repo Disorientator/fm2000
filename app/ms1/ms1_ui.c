@@ -1,0 +1,509 @@
+/* MS-1 front panel: 240x240 text display, encoders, buttons and keys.  Written for this project.
+ * Layout from the measured controls (ms1_controls.py):
+ *   SELECT program +-1   PRESETS bank +-16   ALGORITHM page   KNOB1-4 the four parameters on screen   MASTER output level
+ *   EDIT filter/osc  ENV filter/amp EG  LFO  FX delay-mod/EQ  (press again for the next page)  SEL timbre 1/2  HOME page 1
+ *   SAVE store (press twice)  OCT-/OCT+  PLAY/STOP all notes off   ARP / SEQ short press on/off, hold 0.5 s for their settings pages  GLO system/global pages  REC unassigned   keys F3..G5 */
+#include "ms1_app.h"
+#include "ms1_scene.h"
+#include "ms1_math.h"
+#include "fm1.h"
+#include "fm1_device.h"
+#include "../version.h"
+#include <string.h>
+
+enum { ROWS = 15, CELL_H = 16 };   /* the screen is sent as 15 bands of 16 rows */
+#define COL_RED 0xF800
+#define COL_GREEN 0x07E0
+#define COL_GREY 0xAD55
+
+#define MS1_SHOWN_VERSION "1.0.0"
+static uint16_t dirty_rows;
+static uint8_t splash_on; static uint32_t splash_t0, splash_ms;   /* power-up splash, about 1.5 s; any button or key skips it */
+static uint16_t band[FM1_SCREEN_WIDTH * CELL_H] __attribute__((aligned(32)));
+/* Graphical pages: drawn by scene_draw() band by band.  Only the FILTER page for now; every other page stays text. */
+static struct view next_v, shown_v;
+
+
+/* One editable value.  Plain byte: offset (per timbre, or program byte when is_abs).  is_abs 2 = 16-bit big-endian at offset, offset+1.
+ * is_signed 1 = stored +64, 2 = two's complement.  mask != 0 = bit field (value = (byte >> shift) & mask).  add shifts the shown number (1-based
+ * lists); names, when present, shows text instead of the number. */
+struct param { uint8_t offset, is_signed, is_abs; uint16_t hi; uint8_t shift, mask; int8_t add; const char *const *names; };
+static const char *const arp_types[6] = {"UP", "DOWN", "ALT1", "ALT2", "RANDOM", "TRIGGER"};
+static const char *const arp_targets[3] = {"BOTH", "TIMBRE1", "TIMBRE2"};
+static const char *const arp_res[6] = {"1/24", "1/16", "1/12", "1/8", "1/6", "1/4"};
+static const char *const seq_types[4] = {"FORWARD", "REVERSE", "ALT1", "ALT2"};
+static const char *const seq_sync[3] = {"OFF", "TIMBRE", "VOICE"};
+static const char *const lane_targets[31] = {"NONE", "PITCH", "STEP LEN", "PORTA", "O1 CTL1", "O1 CTL2", "O2 SEMI", "O2 TUNE", "O1 LEVEL", "O2 LEVEL", "NOISE LV", "CUTOFF", "RESO", "EG1 INT", "KEY TRK", "AMP LVL", "PAN",
+    "EG1 ATK", "EG1 DEC", "EG1 SUS", "EG1 REL", "EG2 ATK", "EG2 DEC", "EG2 SUS", "EG2 REL", "LFO1 FRQ", "LFO2 FRQ", "PATCH1", "PATCH2", "PATCH3", "PATCH4"};
+static const char *const filter_names[4] = {"24LPF", "12LPF", "12BPF", "12HPF"};
+static const char *const dly_types[3] = {"STEREO", "CROSS", "L/R"};
+static const char *const mfx_types[3] = {"CHO/FLG", "ENSMBL", "PHASER"};
+static const char *const sync_fracs[15] = {"1/32", "1/24", "1/16", "1/12", "3/32", "1/8", "1/6", "3/16", "1/4", "1/3", "3/8", "1/2", "2/3", "3/4", "1/1"};
+static const char *const osc1_waves[7] = {"SAW", "PULSE", "TRIANGLE", "SINE", "FORMANT", "DWGS", "NOISE"};
+static const char *const osc2_waves[3] = {"SAW", "SQUARE", "TRIANGLE"};
+static const char *const osc2_mods[4] = {"OFF", "RING", "SYNC", "RING+SYN"};
+static const char *const lfo1_waves[4] = {"SAW", "SQUARE", "TRIANGLE", "S&H"};
+static const char *const lfo2_waves[4] = {"SAW", "SQUARE", "SINE", "S&H"};
+static const char *const lfo_notes[15] = {"1/1", "3/4", "2/3", "1/2", "3/8", "1/3", "1/4", "3/16", "1/6", "1/8", "3/32", "1/12", "1/16", "1/24", "1/32"};
+static const char *const on_off[2] = {"OFF", "ON"};
+#define HOLD_MS 500U   /* ARP / SEQ / SAVE: hold time that opens their settings pages */
+#define PAGE_MODE 22     /* hold SEL: program mode (single/split/layer), voice split, split point */
+#define PAGE_VOICE 23    /* then voice assign / trigger / priority / unison detune, and tune / bend / transpose / vibrato (24) */
+#define PAGE_VPATCH 25   /* hold EDIT: virtual patches 1-4 (25-28) */
+#define NPAGES 29
+#define PAGE_NAME 20     /* hold SAVE: program name editor */
+#define PAGE_MANAGE 21   /* hold SAVE: store to / delete / init */
+#define PAGE_GLOBAL 18   /* GLO: MIDI channel, master tune, transpose */
+#define PAGE_SYSTEM 19   /* GLO: peak DSP load, overruns, firmware version (read only) */
+#define PAGE_STEPS 17   /* the SEQ step editor (custom screen, white keys select the step) */
+static const char *const vp_src[8] = {"EG 1", "EG 2", "LFO 1", "LFO 2", "VELOCITY", "KEYBOARD", "BEND", "MOD WHEEL"};
+static const char *const vp_dst[8] = {"PITCH", "OSC2 PITCH", "O1 CTL 1", "NOISE LVL", "CUTOFF", "AMP LEVEL", "PAN", "LFO2 FREQ"};
+static const char *const clock_names[3] = {"INTERNAL", "EXTERNAL", "AUTO"};
+static const char *const trig_names[2] = {"SINGLE", "MULTI"};
+static const char *const prio_names[3] = {"LAST", "LOW", "HIGH"};
+static const char *const pmode_names[3] = {"SINGLE", "SPLIT", "LAYER"};
+static const char *const tvoice_names[3] = {"1 + 3", "2 + 2", "3 + 1"};
+static const char *const assign_names[4] = {"MONO", "POLY", "UNISON", "----"};
+static const struct page { const char *title; struct param p[4]; unsigned n; } pages[NPAGES] = {
+    /* 0-5  EDIT button: oscillators, mixer, filter, key/velocity, amp */
+    {"OSC 1",       {{7, 0, 0, 6, 0, 7, 0, osc1_waves}, {8, 0, 0, 127}, {9, 0, 0, 127}, {10, 0, 0, 63, 0, 63}}, 4},
+    {"OSC 2",       {{12, 0, 0, 2, 0, 3, 0, osc2_waves}, {12, 0, 0, 3, 4, 3, 0, osc2_mods}, {13, 1, 0, 24}, {14, 1, 0, 63}}, 4},
+    {"MIXER/PORTA", {{16, 0, 0, 127}, {17, 0, 0, 127}, {18, 0, 0, 127}, {15, 0, 0, 127, 0, 127}}, 4},
+    /* 3-5  still under EDIT: filter, key/velocity, amp */
+    {"FILTER",      {{20, 0, 0, 127}, {21, 0, 0, 127}, {22, 1, 0, 63}, {19, 0, 0, 3, 0, 3, 0, filter_names}}, 4},
+    {"KEY/VELOCITY", {{24, 1, 0, 63}, {23, 1, 0, 63}, {29, 1, 0, 63}, {28, 1, 0, 63}}, 4},
+    {"AMP",         {{25, 0, 0, 127}, {26, 1, 0, 63}, {27, 0, 0, 1, 6, 1, 0, on_off}, {27, 0, 0, 1, 0, 1, 0, on_off}}, 4},
+    /* 6-7  ENV button */
+    {"FILTER EG",   {{30, 0, 0, 127}, {31, 0, 0, 127}, {32, 0, 0, 127}, {33, 0, 0, 127}}, 4},
+    {"AMP EG",      {{34, 0, 0, 127}, {35, 0, 0, 127}, {36, 0, 0, 127}, {37, 0, 0, 127}}, 4},
+    /* 8-9  LFO button */
+    {"LFO 1",       {{38, 0, 0, 3, 0, 3, 0, lfo1_waves}, {38, 0, 0, 2, 4, 3, 0, seq_sync}, {40, 0, 0, 1, 7, 1, 0, on_off}, {38, 0, 4, 127}}, 4},
+    {"LFO 2",       {{41, 0, 0, 3, 0, 3, 0, lfo2_waves}, {41, 0, 0, 2, 4, 3, 0, seq_sync}, {43, 0, 0, 1, 7, 1, 0, on_off}, {41, 0, 4, 127}}, 4},
+    /* 10-12  FX button */
+    {"DELAY",       {{22, 0, 1, 2, 0, 0, 0, dly_types}, {19, 0, 1, 1, 7, 1, 0, on_off}, {20, 0, 3, 127}, {21, 0, 1, 127}}, 4},
+    {"MOD FX",      {{25, 0, 1, 2, 0, 0, 0, mfx_types}, {23, 0, 1, 127}, {24, 0, 1, 127}}, 3},
+    {"EQ",          {{26, 0, 1, 29}, {27, 1, 1, 63}, {28, 0, 1, 29}, {29, 1, 1, 63}}, 4},
+    /* 13-14  hold ARP */
+    {"ARP 1/2",     {{30, 0, 2, 300}, {33, 0, 1, 5, 0, 15, 0, arp_types}, {33, 0, 1, 3, 4, 3, 1}, {34, 0, 1, 100}}, 4},
+    {"ARP 2/2",     {{35, 0, 1, 5, 0, 0, 0, arp_res}, {36, 2, 1, 100}, {32, 0, 1, 1, 6, 1, 0, on_off}, {32, 0, 1, 2, 4, 3, 0, arp_targets}}, 4},
+    /* 15-17  hold SEQ */
+    {"SEQ 1/2",     {{52, 0, 0, 15, 0, 15, 0}, {53, 0, 0, 15, 4, 15, 1}, {53, 0, 0, 3, 2, 3, 0, seq_types}, {53, 0, 0, 2, 0, 3, 0, seq_sync}}, 4},
+    {"SEQ 2/2",     {{52, 0, 0, 1, 6, 1, 0, on_off}, {54, 0, 0, 30, 0, 0, 0, lane_targets}, {72, 0, 0, 30, 0, 0, 0, lane_targets}, {90, 0, 0, 30, 0, 0, 0, lane_targets}}, 4},
+    {"SEQ STEPS", {{0}}, 0},
+    /* 18-19  GLO button */
+    {"GLO 1/2 GLOBAL", {{0}}, 0},
+    {"GLO 2/2 SYSTEM", {{0}}, 0},
+    /* 20-21  hold SAVE */
+    {"PROGRAM 1/2 NAME", {{0}}, 0},
+    {"PROGRAM 2/2 MANAGE", {{0}}, 0},
+    /* 22-24  hold SEL */
+    {"PROGRAM MODE", {{16, 0, 1, 2, 4, 3, 0, pmode_names}, {16, 0, 1, 2, 6, 3, 0, tvoice_names}, {18, 0, 1, 127}}, 3},
+    {"VOICE 1/2",   {{1, 0, 0, 2, 6, 3, 0, assign_names}, {1, 0, 0, 1, 3, 1, 0, trig_names}, {1, 0, 0, 2, 0, 3, 0, prio_names}, {2, 0, 0, 99}}, 4},
+    {"VOICE 2/2",   {{3, 1, 0, 50}, {4, 1, 0, 12}, {5, 1, 0, 24}, {6, 1, 0, 63}}, 4},
+    /* 25-28  hold EDIT: virtual patches */
+    {"VIRTUAL PATCH 1", {{44, 0, 0, 7, 0, 15, 0, vp_src}, {44, 0, 0, 7, 4, 7, 0, vp_dst}, {45, 1, 0, 63}}, 3},
+    {"VIRTUAL PATCH 2", {{46, 0, 0, 7, 0, 15, 0, vp_src}, {46, 0, 0, 7, 4, 7, 0, vp_dst}, {47, 1, 0, 63}}, 3},
+    {"VIRTUAL PATCH 3", {{48, 0, 0, 7, 0, 15, 0, vp_src}, {48, 0, 0, 7, 4, 7, 0, vp_dst}, {49, 1, 0, 63}}, 3},
+    {"VIRTUAL PATCH 4", {{50, 0, 0, 7, 0, 15, 0, vp_src}, {50, 0, 0, 7, 4, 7, 0, vp_dst}, {51, 1, 0, 63}}, 3},
+};
+/* Keyboard layout (measured): the 27 keys are a chromatic F3..G5, so the 16 lower "white" keys are indices 0,2,4,6,7,9,11,12,14,16,18,19,21,23,24,26 and the 11 upper "black" keys are the rest. */
+static const uint8_t white_key[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26};
+static const char *const prog_actions[3] = {"STORE TO", "DELETE", "INIT"};
+static const char name_chars[] = " !#%()*+-./0123456789:<=>?ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+static unsigned name_pos, dest_slot, prog_action;
+static unsigned sel_step, sel_lane, led_sel_prev = 99, led_page_prev;
+static int led_play_prev = -3;
+static int step_of_key(unsigned key) { for (unsigned i = 0; i < 16; ++i) if (white_key[i] == key) return (int)i; return -1; }
+static const char *const mode_names[4] = {"SINGLE", "SPLIT", "LAYER", "VOCODR"};
+
+static unsigned page_i = 3, timbre, octave_shift = 2;   /* 2 = centre of 0..4 */
+static uint32_t prev_buttons, prev_keys, last_stats, armed_until;
+static uint8_t key_note[27];
+static unsigned state_dirty = 1;
+static unsigned boot_done;
+static unsigned stat_peak_pct, stat_over, stat_over_raw;
+static uint32_t over_seen_at;   /* when the overrun count last rose (the main screen shows a red OVR for 5 s after) */
+static const char *last_notice;
+
+static char *num(char *o, int v, unsigned width, int plus) {
+    char t[12]; unsigned n = 0; unsigned neg = v < 0; unsigned u = (unsigned)(neg ? -v : v);
+    do { t[n++] = (char)('0' + u % 10U); u /= 10U; } while (u);
+    unsigned len = n + (neg || plus);
+    while (len++ < width) *o++ = ' ';
+    if (neg) *o++ = '-'; else if (plus) *o++ = '+';
+    while (n) *o++ = t[--n];
+    return o;
+}
+static void slot_name(char out[4], int slot) {
+    if (slot < 0) { memcpy(out, "SYX", 4); return; }
+    out[0] = (char)('A' + (slot >> 4)); out[1] = (char)('0' + ((slot & 15) + 1) / 10); out[2] = (char)('0' + ((slot & 15) + 1) % 10); out[3] = 0;
+}
+/* Dynamic rows: delay time (a number, or a note fraction when tempo sync is on) and LFO frequency (a number, or a note when BPM sync is on). */
+static const struct param dly_time_free = {20, 0, 1, 127, 0, 0, 0, 0};
+static const struct param dly_time_sync = {19, 0, 1, 14, 0, 15, 0, sync_fracs};
+static const struct param lfo_free[2] = {{39, 0, 0, 127, 0, 0, 0, 0}, {42, 0, 0, 127, 0, 0, 0, 0}};
+static const struct param lfo_note[2] = {{40, 0, 0, 14, 0, 31, 0, lfo_notes}, {43, 0, 0, 14, 0, 31, 0, lfo_notes}};
+static const struct param *resolve(const struct param *pr, const uint8_t *p, const uint8_t *t) {
+    if (pr->is_abs == 3) return (p[19] & 0x80) ? &dly_time_sync : &dly_time_free;
+    if (pr->is_abs == 4) { const unsigned k = pr->offset == 38 ? 0U : 1U; return (t[40 + 3 * k] & 0x80) ? &lfo_note[k] : &lfo_free[k]; }
+    return pr;
+}
+static int param_lo(const struct param *pr) { return pr->is_signed == 2 ? -(int)pr->hi : (pr->is_signed == 1 ? -(pr->hi < 63 ? (int)pr->hi : 63) : 0); }
+static int param_get(const struct param *pr, const uint8_t *p, const uint8_t *t) {
+    const uint8_t *src = pr->is_abs ? p : t;
+    int v;
+    if (pr->is_abs == 2) v = (src[pr->offset] << 8) | src[pr->offset + 1];
+    else if (pr->mask) v = (src[pr->offset] >> pr->shift) & pr->mask;
+    else v = src[pr->offset];
+    if (pr->is_signed == 1) v -= 64; else if (pr->is_signed == 2) v = (int8_t)v;
+    if (v > pr->hi) v = pr->hi;
+    if (v < param_lo(pr)) v = param_lo(pr);
+    return v;
+}
+static unsigned band_mask(int y0, int y1) { unsigned m = 0; for (int b = y0 / 16; b <= (y1 - 1) / 16 && b < 15; ++b) m |= 1U << b; return m; }
+static unsigned gfx_dirty(const struct view *a, const struct view *b) {   /* bands whose content differs */
+    unsigned m = 0;
+    if (a->kind != b->kind || a->graph != b->graph || ((a->kind || a->graph) && memcmp(a->title, b->title, sizeof a->title))) return 0x7FFFU;
+    if (memcmp(a->slot, b->slot, sizeof a->slot) || memcmp(a->mode, b->mode, sizeof a->mode) || memcmp(a->name, b->name, sizeof a->name) || a->ovr != b->ovr) m |= band_mask(0, 48);
+    if (a->kind == 1 || a->kind == 3) {
+        if (memcmp(a->rows, b->rows, sizeof a->rows) || memcmp(a->hint, b->hint, sizeof a->hint) || memcmp(a->edname, b->edname, sizeof a->edname) || a->sel != b->sel) m |= band_mask(52, 206);
+        if (memcmp(a->notice, b->notice, sizeof a->notice)) m |= band_mask(201, 222);
+    } else if (a->kind == 2) {
+        if (memcmp(a->sv, b->sv, sizeof a->sv) || a->sstep != b->sstep || a->splay != b->splay) m |= band_mask(52, 158);
+        for (unsigned i = 0; i < 4; ++i) if (memcmp(&a->k[i], &b->k[i], sizeof a->k[i])) m |= band_mask(158, 201);
+        if (memcmp(a->notice, b->notice, sizeof a->notice)) m |= band_mask(201, 222);
+    } else if (a->graph) {
+        if (a->ftype != b->ftype || a->fcut != b->fcut || a->fres != b->fres || a->fegi != b->fegi || memcmp(a->gp, b->gp, sizeof a->gp)) m |= band_mask(52, 158);
+        for (unsigned i = 0; i < 4; ++i) if (memcmp(&a->k[i], &b->k[i], sizeof a->k[i])) m |= band_mask(158, 201);
+        if (memcmp(a->title, b->title, sizeof a->title) || memcmp(a->notice, b->notice, sizeof a->notice)) m |= band_mask(201, 222);
+    } else {
+        if (memcmp(a->title, b->title, sizeof a->title) || memcmp(a->notice, b->notice, sizeof a->notice)) m |= band_mask(201, 222);
+        for (unsigned i = 0; i < 4; ++i)
+            if (memcmp(&a->k[i], &b->k[i], sizeof a->k[i])) m |= i < 2 ? band_mask(68, 120) : band_mask(128, 180);   /* label .. value text bottom (the values reach y 115 and 175) */
+    }
+    if (memcmp(a->timbre, b->timbre, sizeof a->timbre) || memcmp(a->voice, b->voice, sizeof a->voice) || a->arp_on != b->arp_on || a->seq_on != b->seq_on || memcmp(a->oct, b->oct, sizeof a->oct)) m |= band_mask(222, 240);
+    return m;
+}
+static void nice(char *t) {   /* SAW -> Saw, MOD WHEEL -> Mod Wheel; names with digits or symbols (24LPF, S&H, 1/4) stay as they are */
+    for (const char *s = t; *s; ++s) if (!((*s >= 'A' && *s <= 'Z') || *s == ' ')) return;
+    for (char *s = t + 1; *s; ++s) if (*s != ' ' && s[-1] != ' ') *s = (char)(*s + 32);
+}
+static void put_row(struct view *v, const char *label, const char *val, uint16_t col) {
+    struct vrow *r = &v->rows[v->nrows++]; r->label = label; strncpy(r->val, val, sizeof r->val - 1); r->col = col;
+}
+static void gfx_custom(struct view *v, const uint8_t *p, const uint8_t *t, uint32_t now) {   /* the step editor, GLO and SAVE screens */
+    char b[16], *o;
+    if (page_i == PAGE_STEPS) {
+        const uint8_t *q = t + 54 + 18 * sel_lane;
+        const int val = (int)(q[2 + sel_step] & 127) - 64;
+        v->kind = 2; v->sstep = (int)sel_step; v->splay = ms1_app_seq_step(timbre);
+        for (unsigned k = 0; k < 16; ++k) { int sv = (int)(q[2 + k] & 127) - 64; v->sv[k] = (int8_t)(sv < -63 ? -63 : sv > 63 ? 63 : sv); }
+        o = v->title; memcpy(o, "SEQ STEP ", 9); o += 9; o = num(o, (int)sel_step + 1, 0, 0); *o = 0;
+        v->k[0].label = "Value"; v->k[0].v = (float)(val + 63) / 126.f; v->k[0].bipolar = 1; o = v->k[0].text; o = num(o, val, 0, 1); *o = 0;
+        v->k[1].label = "Lane"; v->k[1].v = (float)sel_lane / 2.f; o = v->k[1].text; o = num(o, (int)sel_lane + 1, 0, 0); *o = 0;
+        v->k[2].label = "Smooth"; v->k[2].is_name = 1; v->k[2].v = (q[1] & 1) ? 0.f : 1.f; strcpy(v->k[2].text, (q[1] & 1) ? "Off" : "On");
+        v->k[3].label = "Target"; v->k[3].is_name = 1; { const unsigned ti = q[0] > 30 ? 0U : q[0]; v->k[3].v = (float)ti / 30.f; strncpy(v->k[3].text, lane_targets[ti], sizeof v->k[3].text - 1); nice(v->k[3].text); }
+    } else if (page_i == PAGE_SYSTEM) {
+        v->kind = 1;
+        o = b; o = num(o, (int)stat_peak_pct, 0, 0); *o++ = '%'; *o = 0; put_row(v, "Peak DSP load", b, stat_peak_pct > 90 ? COL_RED : 0);
+        o = b; o = num(o, (int)stat_over_raw, 0, 0); *o = 0; put_row(v, "Overruns", b, stat_over_raw ? COL_RED : 0);
+        put_row(v, "Firmware", MS1_SHOWN_VERSION, 0);   /* shown version; FM1_RELEASE_VERSION must stay "Vnn" for the SDK build and updater */
+    } else if (page_i == PAGE_GLOBAL) {
+        const struct ms1_globals *g = ms1_app_globals();
+        v->kind = 1;
+        if (g->midiCh) { o = b; o = num(o, g->midiCh, 0, 0); *o = 0; put_row(v, "MIDI ch", b, 0); } else put_row(v, "MIDI ch", "OMNI", 0);
+        o = b; o = num(o, g->tune, 0, 1); memcpy(o, " ct", 4); put_row(v, "Tune", b, 0);
+        o = b; o = num(o, g->transpose, 0, 1); memcpy(o, " st", 4); put_row(v, "Transpose", b, 0);
+        strcpy(b, clock_names[g->clock > 2 ? 0 : g->clock]); nice(b); put_row(v, "Clock", b, 0);
+        { const float bpm = ms1_app_clock_bpm();
+          if (bpm > 0.f) { o = b; o = num(o, (int)(bpm + 0.5f), 0, 0); memcpy(o, " BPM", 5); put_row(v, "MIDI clock", b, ms1_app_clock_active() ? COL_GREEN : 0); } else put_row(v, "MIDI clock", "None", COL_GREY); }
+        strcpy(v->hint, "Saved automatically");
+    } else if (page_i == PAGE_NAME) {
+        v->kind = 3; memcpy(v->edname, p, 12); v->sel = (int)name_pos;
+        o = b; o = num(o, (int)name_pos + 1, 0, 0); memcpy(o, " / 12", 6); put_row(v, "Position", b, 0);
+        b[0] = p[name_pos] == ' ' ? '_' : (char)p[name_pos]; b[1] = 0; put_row(v, "Character", b, 0);
+    } else if (page_i == PAGE_MANAGE) {
+        char sn[4]; slot_name(sn, (int)dest_slot);
+        v->kind = 1; put_row(v, "Slot", sn, 0);
+        strcpy(b, prog_actions[prog_action]); nice(b); put_row(v, "Action", b, 0);
+        strcpy(v->hint, "Press SAVE twice to confirm");
+    }
+    (void)now;
+}
+static void gfx_build(struct view *v, const uint8_t *p, const uint8_t *t, const char *sn, uint32_t now) {
+    memset(v, 0, sizeof *v);
+    strcpy(v->slot, sn); strcpy(v->mode, mode_names[(p[16] >> 4) & 3]); memcpy(v->name, p, 12);
+    v->timbre[0] = 'T'; v->timbre[1] = (char)('1' + timbre);
+    strcpy(v->voice, assign_names[(t[1] >> 6) & 3]);
+    { char *o = v->oct; *o++ = 'O'; *o++ = 'C'; *o++ = 'T'; o = num(o, (int)octave_shift - 2, 2, 1); *o = 0; }
+    strcpy(v->title, pages[page_i].title);
+    { const char *n = ms1_app_notice(now); if (n) { strncpy(v->notice, n, sizeof v->notice - 1); } }
+    v->arp_on = (p[32] & 0x80) != 0; v->seq_on = (t[52] & 0x80) != 0; v->modified = ms1_app_modified() != 0;
+    v->ovr = over_seen_at && (uint32_t)(now - over_seen_at) < 5000U; v->variant = 1;
+    if (page_i == 3) { v->graph = 1; v->ftype = t[19] & 3; v->fcut = t[20]; v->fres = t[21]; v->fegi = (int)t[22] - 64; }
+    else if (page_i == 6 || page_i == 7) v->graph = 2;
+    else if (page_i == 8 || page_i == 9) { v->graph = 3; v->gp[2] = (int)page_i - 8; }
+    else if (page_i == 12) v->graph = 4;
+    if (page_i >= PAGE_STEPS && page_i <= PAGE_MANAGE) { gfx_custom(v, p, t, now); return; }
+    static const char *const labs[29][4] = {
+        [0] = {"Wave", "Ctrl 1", "Ctrl 2", "DWGS"}, [1] = {"Wave", "Mod", "Semitone", "Tune"}, [2] = {"Osc 1", "Osc 2", "Noise", "Porta"},
+        [3] = {"Cutoff", "Res", "EG Int", "Type"}, [4] = {"Filt Key", "Filt Vel", "Amp Key", "Amp Vel"}, [5] = {"Level", "Pan", "Gate", "Distort"},
+        [6] = {"Attack", "Decay", "Sustain", "Release"}, [7] = {"Attack", "Decay", "Sustain", "Release"},
+        [8] = {"Wave", "Key Sync", "BPM", "Freq"}, [9] = {"Wave", "Key Sync", "BPM", "Freq"},
+        [10] = {"Type", "Sync", "Time", "Depth"}, [11] = {"Type", "Speed", "Depth", 0}, [12] = {"Hi Freq", "Hi Gain", "Lo Freq", "Lo Gain"},
+        [13] = {"Tempo", "Type", "Range", "Gate"}, [14] = {"Resolution", "Swing", "Latch", "Target"}, [15] = {"Resolution", "Last Step", "Type", "Key Sync"}, [16] = {"Loop", "Lane 1", "Lane 2", "Lane 3"},
+        [22] = {"Mode", "Voices", "Split At", 0}, [23] = {"Assign", "Trigger", "Priority", "Detune"}, [24] = {"Tune", "Bend", "Transpose", "Vibrato"},
+        [25] = {"Source", "Dest", "Intensity", 0}, [26] = {"Source", "Dest", "Intensity", 0}, [27] = {"Source", "Dest", "Intensity", 0}, [28] = {"Source", "Dest", "Intensity", 0} };
+    for (unsigned i = 0; i < pages[page_i].n && i < 4; ++i) {
+        const struct param *pr = resolve(&pages[page_i].p[i], p, t);
+        const int val = param_get(pr, p, t), lo = param_lo(pr);
+        struct knobview *k = &v->k[i];
+        if (v->graph == 2 || v->graph == 4) v->gp[i] = val;
+        else if (v->graph == 3 && i == 0) v->gp[0] = val;
+        else if (v->graph == 3 && i == 3) v->gp[1] = pr->names ? val * 127 / 14 : val;
+        k->label = labs[page_i][i]; k->v = (float)(val - lo) / (float)(pr->hi - lo); k->bipolar = pr->is_signed != 0;
+        if (pr->names) { strncpy(k->text, pr->names[val], sizeof k->text - 1); k->is_name = 1;
+            nice(k->text); }   /* SAW -> Saw; names with digits or symbols (24LPF, S&H, 1/4) stay as they are */
+        else if (page_i == PAGE_MODE && i == 2) { static const char nn[] = "C C#D D#E F F#G G#A A#B "; char *o = k->text; const int n = val, oc = n / 12 - 1;
+            *o++ = nn[(n % 12) * 2]; if (nn[(n % 12) * 2 + 1] != ' ') *o++ = nn[(n % 12) * 2 + 1]; o = num(o, oc, 0, 0); *o = 0; }
+        else if (page_i == 12) { char *o = k->text;
+            if (!(i & 1)) {   /* band frequency: high 1.0k..18k, low 40 Hz..1.0k */
+                const float f = (i == 0 ? 1000.f : 40.f) * ms1_powf(i == 0 ? 18.f : 25.f, (float)val * (1.f / 29.f)); const int fi = (int)(f + 0.5f);
+                if (fi >= 1000) { const int d = (fi + 50) / 100; o = num(o, d / 10, 0, 0); *o++ = '.'; o = num(o, d % 10, 0, 0); *o++ = 'k'; } else o = num(o, fi < 100 ? fi : (fi + 5) / 10 * 10, 0, 0);
+            } else { const int g10 = (val * 120 + (val < 0 ? -31 : 31)) / 63, ag = g10 < 0 ? -g10 : g10; *o++ = g10 < 0 ? '-' : '+'; o = num(o, ag / 10, 0, 0); *o++ = '.'; o = num(o, ag % 10, 0, 0); *o++ = 'd'; *o++ = 'B'; }
+            *o = 0; }
+        else { char *o = k->text; o = num(o, val + pr->add, 0, pr->is_signed != 0); *o = 0; }
+    }
+}
+static void rebuild(uint32_t now) {
+    const uint8_t *p = ms1_app_program();
+    char sn[4];
+    slot_name(sn, ms1_app_slot());
+    gfx_build(&next_v, p, p + 38 + 108 * timbre, sn, now);
+    dirty_rows |= gfx_dirty(&next_v, &shown_v);
+    shown_v = next_v;
+}
+static unsigned paint_last;
+static void paint(void) {
+    if (!dirty_rows || fm1_screen_pending()) return;
+    unsigned r = (paint_last + 1U) % ROWS;   /* round robin: while a knob is moving the same bands are dirtied again and again, and picking the lowest one each time starved the others */
+    while (!(dirty_rows & (1U << r))) r = (r + 1U) % ROWS;
+    struct gfx g = { band, FM1_SCREEN_WIDTH, (int)(r * CELL_H), CELL_H };
+    if (splash_on) scene_splash(&g, splash_ms, MS1_SHOWN_VERSION); else scene_draw(&g, &next_v);
+    if (fm1_screen_submit(0, r * CELL_H, FM1_SCREEN_WIDTH, CELL_H, band, FM1_SCREEN_WIDTH * CELL_H) != 0) return;   /* busy or error: retried */
+    dirty_rows &= (uint16_t)~(1U << r); paint_last = r;
+}
+static void key_event(unsigned key, int down) {
+    if (down) {
+        int note = 53 + (int)key + ((int)octave_shift - 2) * 12;
+        if (note < 0 || note > 127) return;
+        key_note[key] = (uint8_t)note; ms1_app_note((unsigned)note, 100);
+    } else if (key_note[key] != 0xFF) { ms1_app_note(key_note[key], 0); key_note[key] = 0xFF; }
+    fm1_led_set(14 + key, down);
+}
+static uint32_t acc_now, acc_last[4];
+static void edit_param(unsigned i, int steps) {
+    const uint8_t *prog = ms1_app_program();
+    const struct param *pr = resolve(&pages[page_i].p[i], prog, prog + 38 + 108 * timbre);
+    const unsigned base = pr->is_abs ? 0U : 38U + 108U * timbre, off = base + pr->offset;
+    int cur = param_get(pr, prog, prog + 38 + 108 * timbre), lo = param_lo(pr), hi = pr->hi;
+    /* acceleration: the faster the knob turns (time since its last movement), the bigger each detent; small ranges are capped */
+    int mag = 1;
+    { const uint32_t dt = (uint32_t)(acc_now - acc_last[i]); acc_last[i] = acc_now;
+      const int cap = hi >= 127 ? 8 : (hi >= 32 ? 4 : (hi >= 12 ? 2 : 1));
+      mag = dt < 12U ? 8 : dt < 25U ? 5 : dt < 50U ? 3 : dt < 90U ? 2 : 1;
+      if (mag > cap) mag = cap;
+      if (hi > 127 && mag >= 3) mag *= 2; }   /* wide ranges (tempo 0..300) speed up only when turned fast; slow clicks stay at 1 */
+    int v = cur + steps * mag;
+    v = v < lo ? lo : v > hi ? hi : v;
+    if (pr->is_signed == 1 && v < -63) v = -63;
+    if (v == cur) return;
+    if (pr->is_abs == 2) { ms1_app_edit(off, (uint8_t)(v >> 8)); ms1_app_edit(off + 1, (uint8_t)(v & 255)); }
+    else if (pr->mask) { uint8_t b = prog[off]; b = (uint8_t)((b & ~(pr->mask << pr->shift)) | ((v & pr->mask) << pr->shift)); ms1_app_edit(off, b); }
+    else if (pr->is_signed == 1) ms1_app_edit(off, (uint8_t)(v + 64));
+    else ms1_app_edit(off, (uint8_t)v);
+}
+static void page_group(unsigned p, unsigned *first, unsigned *count) {   /* the button groups: EDIT 0-5, ENV 6-7, LFO 8-9, FX 10-12, ARP 13-14, SEQ 15-17, GLO 18-19, SAVE 20-21, SEL 22-24, EDIT-hold 25-28 */
+    static const uint8_t start[12] = {0, 6, 8, 10, 13, 15, 18, 20, 22, 23, 25, 29};
+    unsigned g = 0; while (g < 10 && p >= start[g + 1]) ++g;
+    *first = start[g]; *count = (unsigned)(start[g + 1] - start[g]);
+}
+static void goto_page(unsigned first, unsigned count) {   /* button: jump to the group, press again for the next page in it */
+    page_i = (page_i >= first && page_i + 1 < first + count) ? page_i + 1 : first; state_dirty = 1;
+}
+extern void ms1_keep_runtime(void);
+void groove_screen_init(void) {
+    ms1_keep_runtime();
+    memset(key_note, 0xFF, sizeof key_note);
+    fm1_controls_init();
+    for (unsigned k = 0; k < 14; ++k) fm1_led_set(k, 1);   /* all button LEDs on at power-up so the panel can be read in the dark */
+    for (unsigned k = 14; k < 41; ++k) fm1_led_set(k, 0);
+    fm1_screen_init();
+    fm1_screen_fill(0, 0, FM1_SCREEN_WIDTH, FM1_SCREEN_HEIGHT, 0);
+    dirty_rows = 0x7FFF;   /* full first paint */
+    splash_on = 1; splash_t0 = 0; splash_ms = 0;
+    ms1_app_init();
+    state_dirty = 1; boot_done = 1;
+}
+void groove_screen_control(void) {
+    if (!boot_done) return;
+    struct fm1_controls c;
+    fm1_controls_read(&c);
+    uint32_t now = fm1_millis();
+    if (groove_master_update(c.knob)) state_dirty = 1;
+    uint32_t pressed = c.buttons & ~prev_buttons, keys_down = c.keys & ~prev_keys, keys_up = ~c.keys & prev_keys;
+    for (unsigned k = 0; k < 27; ++k) {
+        if ((keys_down & (1U << k)) && page_i == PAGE_STEPS && step_of_key(k) >= 0) { sel_step = (unsigned)step_of_key(k); state_dirty = 1; continue; }
+        if (keys_down & (1U << k)) key_event(k, 1);
+        if (keys_up & (1U << k)) key_event(k, 0);
+    }
+    if ((pressed & 0x3FFFU) || keys_down) state_dirty = 1;
+    /* Buttons (index from ms1_controls.py): 0 OCT-  1 OCT+  2 FX  3 SEL  4 ENV  5 LFO  6 EDIT  7 GLO  8 HOME  9 SAVE  10 ARP  11 SEQ  12 PLAY/STOP  13 REC */
+    if (pressed & (1U << 2)) goto_page(10, 3);   /* FX: delay, mod fx, then EQ */
+    {   /* SEL: a short press (on release) switches timbre 1/2; holding it opens the voice pages (assign, trigger, priority, unison detune; tune, bend, transpose, vibrato) */
+        static uint32_t sel_t; static uint8_t sel_on, sel_hold;
+        if (pressed & (1U << 3)) { sel_t = now; sel_on = 1; sel_hold = 0; }
+        if (sel_on && (c.buttons & (1U << 3)) && !sel_hold && (int32_t)(now - sel_t - HOLD_MS) >= 0) { sel_hold = 1; goto_page(PAGE_MODE, 3); ms1_app_notify("PROGRAM MODE"); state_dirty = 1; }
+        if (sel_on && (~c.buttons & prev_buttons & (1U << 3))) { sel_on = 0; if (!sel_hold) { timbre ^= 1U; state_dirty = 1; } }
+    }
+    if (pressed & (1U << 4)) goto_page(6, 2);   /* ENV: filter EG, then amp EG */
+    if (pressed & (1U << 5)) goto_page(8, 2);   /* LFO: LFO 1, then LFO 2 */
+    if (pressed & (1U << 7)) goto_page(PAGE_GLOBAL, 2);   /* GLO: MIDI channel / master tune / transpose, then system info */
+    {   /* EDIT: a short press (on release) steps through the edit pages; holding it opens the virtual patch pages */
+        static uint32_t ed_t; static uint8_t ed_on, ed_hold;
+        if (pressed & (1U << 6)) { ed_t = now; ed_on = 1; ed_hold = 0; }
+        if (ed_on && (c.buttons & (1U << 6)) && !ed_hold && (int32_t)(now - ed_t - HOLD_MS) >= 0) { ed_hold = 1; goto_page(PAGE_VPATCH, 4); ms1_app_notify("VIRTUAL PATCHES"); state_dirty = 1; }
+        if (ed_on && (~c.buttons & prev_buttons & (1U << 6))) { ed_on = 0; if (!ed_hold) goto_page(0, 6); }
+    }
+   /* EDIT: osc 1, osc 2, mixer/porta, filter, key/velocity, amp */   /* (GLO is reserved for global settings) */
+    /* ARP / SEQ: a short press switches the arpeggiator / motion sequencer on or off (on release); holding the button for 0.5 s opens its settings pages
+     * (hold again for the second page) and does not switch anything. */
+    {
+        static uint32_t hold_t[2]; static uint8_t hold_on[2], hold_done[2];
+        const uint32_t released = ~c.buttons & prev_buttons;
+        for (unsigned h = 0; h < 2; ++h) {
+            const uint32_t bit = 1U << (10 + h);
+            if (pressed & bit) { hold_t[h] = now; hold_on[h] = 1; hold_done[h] = 0; }
+            if (hold_on[h] && (c.buttons & bit) && !hold_done[h] && (int32_t)(now - hold_t[h] - HOLD_MS) >= 0) {
+                hold_done[h] = 1; goto_page(h ? 15 : 13, h ? 3 : 2); ms1_app_notify(h ? "SEQ SETTINGS" : "ARP SETTINGS");
+            }
+            if (released & bit) {
+                if (hold_on[h] && !hold_done[h]) {
+                    if (h == 0) {
+                        const uint8_t a = ms1_app_program()[32];
+                        if (a & 0x80) ms1_app_all_off();
+                        ms1_app_edit(32, (uint8_t)(a ^ 0x80));
+                    } else {
+                        const unsigned o = 38U + 108U * timbre + 52U;
+                        ms1_app_edit(o, (uint8_t)(ms1_app_program()[o] ^ 0x80));
+                    }
+                }
+                hold_on[h] = 0; state_dirty = 1;
+            }
+        }
+    }
+    if (pressed & (1U << 8)) { page_i = 3; state_dirty = 1; }   /* HOME */
+    {   /* SAVE: a short press (on release) stores the program, asking for a second press; holding it 0.5 s opens the program pages (name, store to / delete / init) */
+        static uint32_t save_t; static uint8_t save_on, save_hold;
+        if (pressed & (1U << 9)) { save_t = now; save_on = 1; save_hold = 0; }
+        if (save_on && (c.buttons & (1U << 9)) && !save_hold && (int32_t)(now - save_t - HOLD_MS) >= 0) {
+            save_hold = 1; armed_until = 0;
+            dest_slot = ms1_app_slot() < 0 ? 0U : (unsigned)ms1_app_slot();
+            goto_page(PAGE_NAME, 2); ms1_app_notify("PROGRAM SETTINGS"); state_dirty = 1;
+        }
+        if (save_on && (~c.buttons & prev_buttons & (1U << 9))) {
+            save_on = 0;
+            if (!save_hold) {
+                if (armed_until && (int32_t)(armed_until - now) > 0) {
+                    armed_until = 0;
+                    if (page_i == PAGE_MANAGE) {
+                        if (prog_action == 0) (void)ms1_app_store_to(dest_slot);
+                        else if (prog_action == 1) (void)ms1_app_delete(dest_slot);
+                        else ms1_app_init_edit();
+                    } else ms1_app_save();
+                } else { armed_until = now + 2000U; ms1_app_notify("PRESS SAVE AGAIN"); }
+                state_dirty = 1;
+            }
+        }
+    }
+    if ((pressed & (1U << 0)) && octave_shift > 0) { for (unsigned k = 0; k < 27; ++k) key_event(k, 0); --octave_shift; state_dirty = 1; }
+    if ((pressed & (1U << 1)) && octave_shift < 4) { for (unsigned k = 0; k < 27; ++k) key_event(k, 0); ++octave_shift; state_dirty = 1; }
+    if (pressed & (1U << 12)) { ms1_app_all_off(); }   /* PLAY/STOP: all notes off */
+    /* Encoders: 0 SELECT (program)  6 PRESETS (bank, 16 programs)  1 ALGORITHM (page)  2..5 KNOB1..4 (parameters) */
+    if (c.encoders[0] || c.encoders[6]) {
+        int s = ms1_app_slot() < 0 ? 0 : ms1_app_slot();
+        s = (s + c.encoders[0] + 16 * c.encoders[6]) & 127;
+        ms1_app_select((unsigned)s); state_dirty = 1;
+    }
+    if (c.encoders[1]) {   /* ALGORITHM: steps through the pages of the current group only (EDIT, ENV, LFO, FX, ARP, SEQ, GLO, SAVE, VOICE) */
+        unsigned first, count; page_group(page_i, &first, &count);
+        int pg = (int)(page_i - first) + (c.encoders[1] > 0 ? 1 : -1);
+        page_i = first + (unsigned)((pg + (int)count) % (int)count); state_dirty = 1;
+    }
+    if (page_i == PAGE_STEPS) {
+        const unsigned qo = 38U + 108U * timbre + 54U + 18U * sel_lane;
+        const uint8_t *q = ms1_app_program() + qo;
+        if (c.encoders[2]) {   /* KNOB1: value of the selected step */
+            int v = (int)(q[2 + sel_step] & 127) - 64 + c.encoders[2] * (c.encoders[2] < -2 || c.encoders[2] > 2 ? 3 : 1);
+            v = v < -63 ? -63 : v > 63 ? 63 : v; ms1_app_edit(qo + 2 + sel_step, (uint8_t)(v + 64)); state_dirty = 1;
+        }
+        if (c.encoders[3]) { int l = (int)sel_lane + (c.encoders[3] > 0 ? 1 : -1); sel_lane = (unsigned)(l < 0 ? 2 : l > 2 ? 0 : l); state_dirty = 1; }   /* KNOB2: lane */
+        if (c.encoders[4]) { ms1_app_edit(qo + 1, (uint8_t)(q[1] ^ 1U)); state_dirty = 1; }   /* KNOB3: smooth on/off */
+        if (c.encoders[5]) { int k = (int)(q[0] > 30 ? 0 : q[0]) + c.encoders[5]; k = k < 0 ? 0 : k > 30 ? 30 : k; ms1_app_edit(qo, (uint8_t)k); state_dirty = 1; }   /* KNOB4: target knob */
+    } else if (page_i == PAGE_GLOBAL) {
+        struct ms1_globals g = *ms1_app_globals(); int ch = 0;
+        if (c.encoders[2]) { int v = (int)g.midiCh + (c.encoders[2] > 0 ? 1 : -1); g.midiCh = (uint8_t)(v < 0 ? 0 : v > 16 ? 16 : v); ch = 1; }
+        if (c.encoders[3]) { int v = g.tune + c.encoders[3]; g.tune = (int8_t)(v < -50 ? -50 : v > 50 ? 50 : v); ch = 1; }
+        if (c.encoders[4]) { int v = g.transpose + (c.encoders[4] > 0 ? 1 : -1); g.transpose = (int8_t)(v < -12 ? -12 : v > 12 ? 12 : v); ch = 1; }
+        if (c.encoders[5]) { int v = g.clock + (c.encoders[5] > 0 ? 1 : -1); g.clock = (int8_t)(v < 0 ? 0 : v > 2 ? 2 : v); ch = 1; }
+        if (ch) { ms1_app_set_globals(&g); state_dirty = 1; }
+    } else if (page_i == PAGE_SYSTEM) {
+    } else if (page_i == PAGE_NAME) {
+        if (c.encoders[2]) { int v = (int)name_pos + (c.encoders[2] > 0 ? 1 : -1); name_pos = (unsigned)(v < 0 ? 11 : v > 11 ? 0 : v); state_dirty = 1; }
+        if (c.encoders[3]) {
+            const int nc = (int)sizeof name_chars - 1; int ci = 0;
+            char cur = (char)ms1_app_program()[name_pos]; if (cur >= 'a' && cur <= 'z') cur = (char)(cur - 32);
+            for (int k = 0; k < nc; ++k) if (name_chars[k] == cur) ci = k;
+            ci = (ci + (c.encoders[3] > 0 ? 1 : -1) + nc) % nc;
+            ms1_app_edit(name_pos, (uint8_t)name_chars[ci]); state_dirty = 1;
+        }
+    } else if (page_i == PAGE_MANAGE) {
+        if (c.encoders[2]) { dest_slot = (dest_slot + 128U + (unsigned)(c.encoders[2] > 0 ? 1 : -1)) & 127U; armed_until = 0; state_dirty = 1; }
+        if (c.encoders[3]) { int v = (int)prog_action + (c.encoders[3] > 0 ? 1 : -1); prog_action = (unsigned)(v < 0 ? 2 : v > 2 ? 0 : v); armed_until = 0; state_dirty = 1; }
+    } else
+    for (unsigned i = 0; i < 4; ++i) if (c.encoders[2 + i]) { acc_now = now; edit_param(i, c.encoders[2 + i]); state_dirty = 1; }
+    {   /* step LEDs: the playing step lights (as on the real unit); with the sequence off, the selected step */
+        const int ph = page_i == PAGE_STEPS ? ms1_app_seq_step(timbre) : -2;
+        if ((page_i == PAGE_STEPS) != (led_page_prev == PAGE_STEPS) || (page_i == PAGE_STEPS && (led_sel_prev != sel_step || ph != led_play_prev))) {
+            for (unsigned i = 0; i < 16; ++i) fm1_led_set(14 + white_key[i], page_i == PAGE_STEPS && (i == sel_step || (int)i == ph));   /* the selected step stays lit; the step playing now lights as well */
+            led_sel_prev = sel_step;
+            if (ph != led_play_prev) state_dirty = 1;
+            led_play_prev = ph;
+        }
+    }
+    led_page_prev = page_i;
+    prev_buttons = c.buttons; prev_keys = c.keys;
+    ms1_app_poll(now);
+    if (now - last_stats >= 250U) {
+        struct fm1_audio_stats st; fm1_audio_stats_read(&st);
+        uint32_t clk = fm1_device_clock(), block = clk ? (uint32_t)((uint64_t)clk * FM1_BLOCK_FRAMES / 44118U) : 0;
+        stat_peak_pct = block ? (unsigned)((uint64_t)st.peak_ticks * 100U / block) : 0;
+        stat_over = st.overruns > 9 ? 9 : st.overruns;
+        if (st.overruns > stat_over_raw) over_seen_at = now ? now : 1U;
+        stat_over_raw = st.overruns > 99999 ? 99999 : st.overruns;
+        last_stats = now; state_dirty = 1;
+    }
+    if (armed_until && (int32_t)(armed_until - now) <= 0) { armed_until = 0; state_dirty = 1; }
+    const char *shown_notice = ms1_app_notice(now);
+    if (shown_notice != last_notice) { last_notice = shown_notice; state_dirty = 1; }
+    if (splash_on) {
+        if (!splash_t0) splash_t0 = now ? now : 1U;
+        if (!dirty_rows) {   /* one splash frame per full repaint: all bands are drawn from the same time */
+            splash_ms = now - splash_t0;
+            if (splash_ms >= MS1_SPLASH_MS || ((pressed & 0x3FFFU) || keys_down)) { splash_on = 0; rebuild(now); dirty_rows = 0x7FFF; state_dirty = 0; }
+            else dirty_rows = (splash_ms >= 250U && splash_ms < 700U) || splash_ms > MS1_SPLASH_MS - 170U ? 0x7FFFU : (splash_ms < 1050U ? 0x07F8U : 0U);   /* bands 3..10 hold the wave; the text bands only change while it fades; nothing is redrawn while the finished picture stays */
+        }
+    }
+    else if (state_dirty && !dirty_rows) { state_dirty = 0; rebuild(now); }   /* a frame is painted from one state: changes that arrive while it is being sent wait for the next frame, so the graph is never torn between two values */
+    paint();
+}

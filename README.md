@@ -1,66 +1,58 @@
-# FM1 Open V14
+# FM-2000 (internal name MS-1) for the M-VAVE FM-1: device sources (first test build)
 
-English · [简体中文](README.zh-CN.md)
+Status: **written and host-tested, never compiled for the FM-1.** The JieLi toolchain is not reachable
+from the session that wrote this, so nothing here has run on a device. Expect a first-build fix or two.
 
-8 tracks, 8 sample slots, 16 FX demos; binary SDK included.
+## What it is
+The MS-1 synth core (`app/ms1/ms1_synth.*`, the same C file the browser simulator runs) plus a thin
+application layer, replacing the DX7/303/808/PSG/sampler/sequencer application of `fm1_open`.
+The sealed `libfm1_engine.a` stays linked (it owns USB, BLE, MIDI transport and the update path) but its
+instrument renderer is no longer called: `app/board/audio.c` calls `ms1_app_render()` instead.
 
-[Workbench and development kit](https://open.m-vave.com/fm1-workbench) · [Official forum](https://forum.m-vave.com)
+## Install and build (Windows, as for the stock SDK)
+1. Clone `https://github.com/m-vave/fm1_open` and make sure its own build works first.
+2. `powershell -ExecutionPolicy Bypass -File Install-MS1.ps1 -Sdk C:\path\to\fm1_open`
+   (moves the old application files to `app-groove-backup\`; nothing is deleted).
+3. `build.bat --package`, then flash the `.fwsc` with the usual web updater.
+   `app/version.h` carries a placeholder update identity (`FM-1_8051001`); change it if needed.
+Please send me the full build log if it fails; link errors will name the missing symbol.
 
-Use the workbench to update firmware, preview the instrument and manage projects, samples and DX7 voices. Select "Source + SDK" to download the development kit matching the online release. Back up projects, voices and samples before updating, and keep the device powered during writes.
+## Files
+| file | role |
+|---|---|
+| `app/ms1/ms1_synth.c/.h`, `ms1_math.h`, `ms1_config.h` | synth core (libm-free, audio code in SRAM via `FM1_AUDIO_CODE`) |
+| `app/ms1/ms1_app.c/.h` | audio hook, MIDI input, SysEx, program handling, stubs for the hooks the sealed library expects |
+| `app/ms1/ms1_store.c/.h` | 128 programs in user Flash, CRC-protected, written 400 ms after the last change |
+| `app/ms1/ms1_ui.c`, `ms1_font.h` | 240x240 text UI, encoders, buttons, keys |
+| `app/board/audio.c` | stock file with one change: `ms1_app_render(rendered)` replaces `fm1_engine_render(...)` |
+| `tests/host_app_test.c` | host test against a fake SDK (flash, MIDI, SysEx, screen, controls) |
 
-## V14 features
+## Controls (provisional: the button numbering is my guess from the SDK headers)
+Encoder 1: program 1-128. Encoders 2-7: the six parameters on screen. Button 1: page A/B. Button 2: timbre 1/2.
+Button 3: store (press twice). Buttons 4/5: octave. Button 6: all notes off. MASTER knob: level. Keys F3..G5.
+The screen's third line from the bottom shows **DSP peak %** of the 2.9 ms block deadline and the overrun
+count. **Please report these numbers** with a note-heavy patch (e.g. a 4-note chord on a Layer program).
 
-- **DX7 library:** 128 voices in four groups of 32, with the M-VAVE FM1 original V15 factory voices and order. Saved user banks take priority. DX7 single-voice and 32-voice bank SysEx import/export is supported; extension parameters are not handled. Changing the library does not change patches already saved in projects.
-- **Track roles:** on SEQ **8/8 TRACK ROLE**, K1 selects NORMAL, PLAY or OFF; K2 selects input MIDI channel 1–16. PLAY retains the track's timbre and held notes across project changes. MUTE/SOLO use the existing controls, with independent NORMAL and PLAY solo groups. PLAY timbre edits are not saved with projects: export a timbre file, or save DX7 voices to the independent library.
-- **Step recording:** with the track set to NORMAL, press REC while stopped and play notes. Releasing all played keys advances to the next step, including DRUM 808 and SAMPLER. Overlapping notes share a step; during playback, REC records in time. PLAY tracks are for live performance and do not record notes.
-- **Tempo and delay:** internal tempo is 30–300 BPM. Tap Tempo is available on the workbench, with SEQ on the FX DELAY page, or with HOME held while tapping SEQ elsewhere. Delay supports tempo synchronization and fixed times of about 30–2040 ms.
+## Getting programs onto the device
+There is no factory content in the firmware. Programs reach it through SysEx (USB, DIN or BLE MIDI), one
+program at a time because the SDK hook accepts at most 1024 bytes:
+1. MS2000 "current program data dump" `F0 42 3g 58 40 <data> F7` loads the edit buffer.
+2. `F0 7D 4D 53 31 01 <slot> F7` stores the edit buffer in slot 0-127; the device answers `... 41 <slot> F7`.
+3. `F0 7D 4D 53 31 02 <slot> F7` selects a slot (`... 42 <slot> F7`). MIDI Program Change 0-127 also selects.
+4. `F0 7D 4D 53 31 06 <n> F7` reads the edit buffer out for the export page: n = 0..126 returns
+   `F0 7D 4D 53 31 47 <n> <b0 low7> <b1 low7> <msb bits> F7` (program bytes 2n and 2n+1; bit 0/1 of the last byte are their bit 7);
+   n = 127 returns `... 48 00 <3 x 7-bit checksum> F7` (same checksum as command 5). Replies are 11 bytes.
+The release site's `export.html` uses this to make a `.syx`, a QR code and a share link (`#z=` raw-deflate, `#p=` raw, base64url).
 
-## MIDI
+## Known gaps
+No effects (delay, mod FX, EQ), arpeggiator, motion sequencer, pitch bend / mod wheel, or MIDI1/MIDI2 modulation
+sources. Vocoder programs are refused. Filter-envelope accuracy is being refitted (see the chat). Sample rate
+is taken as the real 44118 Hz I2S rate. Flash writes are sector read-modify-write: a power cut during a write
+can lose the other 15 programs in that sector.
 
-FM1 accepts DIN, USB and BLE MIDI input, with USB/BLE output. Default input channels 1–7 address tracks 1–7; channel 10 addresses track 8. Change each input channel on TRACK ROLE.
+## Licence note
+The stock files here (`audio.c`, `version.h`) carry M-VAVE's GPL-3.0 + linking exception. The new files were
+written for this project; the firmware binary as a whole is distributed under the terms of the SDK's app code.
 
-- **5/8 SYNC / LOOP:** select internal or external clock, tempo, loop length and clock input.
-- **6/8 MIDI TRACK:** select SEQ/ARP LOCAL, BOTH or MIDI output, output channel, output ports and physical KEY OUT.
-- **7/8 MIDI ROUTING:** configure LOCAL, CLK OUT and MIDI Thru. For DAW monitoring with Local Off, enable KEY OUT and select the output ports.
-
-MIDI preferences are saved independently of projects. The browser simulator previews these settings without sending performance MIDI to external ports; configure the instrument on its panel. MIDI Clock, Start, Continue, Stop and Song Position Pointer input are supported. Clock loss stops synchronized playback.
-
-## Updates and compatibility
-
-V13 can update to V14. The workbench supports returning to original V15 and migrating from compatible third-party firmware. The standard FM1 update protocol remains available. Compatibility has been checked with selected firmware versions; it is not a guarantee for every third-party release.
-
-Firmware switching does not make project and sample formats interchangeable. Keep exported backups for rollback. Older firmware may not support V14 track preferences, the independent voice library or synchronized/extended delay settings.
-
-To back up the independent voice library, read and export groups A–D separately. Project files do not contain sample audio. Restore custom samples from their sample bank backup; writing the built-in sample bank replaces the current samples.
-
-The eight sample slots share about 19.55 seconds of new sample storage. Existing larger banks remain readable; they may need to be backed up and reduced before writing the independent DX7 library.
-
-## Build
-
-Requires Windows x64, PowerShell, `curl.exe` and `tar.exe`. Firmware builds require **JieLi Windows toolchain 2.5.3**, which includes PI32v2 clang 4.0.1. [Download the 2.5.3 installer from JieLi](https://jl-update.oss-cn-shenzhen.aliyuncs.com/2.5.3.exe) and follow the [installation guide](https://doc.zh-jieli.com/Tools/zh-cn/dev_tools/dev_env/jl_toolchain.html). Set `FM1_PI32_TOOLCHAIN` to its `pi32` folder containing `bin/clang.exe` (normally `C:\JL\pi32`). FM1 continues to use the `r3` CPU target.
-
-The build checks all 22 toolchain files against `sdk/manifest.json`. Older V14 kits were pinned to 2.5.2 and reject 2.5.3; update the complete source + SDK kit together, keeping the manifest checks enabled. For this revision, the expected SHA-256 of `pi32/bin/clang.exe` is `d4bc97cf421c1ccc373dd8924ce88720ff7457b3f1478d15df4aeda6ae923bce`.
-
-For a local web preview:
-
-~~~powershell
-.\tools\Build-Web.ps1 -LocalPreview
-~~~
-
-For distribution builds, first set `FM1_SOURCE_URL` to the HTTPS URL of the matching source archive, including your changes, licenses and build/install scripts. Then run:
-
-~~~powershell
-.\build.bat --web
-$env:FM1_PI32_TOOLCHAIN = 'C:\JL\pi32'
-.\build.bat --package
-~~~
-
-For a local firmware build without a distribution source URL, run `./sdk/Build.ps1 -FirmwareOnly -Toolchain 'C:\JL\pi32'`. A moving GitHub `tree/main` page is not a matching source archive for distribution.
-
-The web version builds from the included C sources. Its first build downloads WASI SDK 27; set `FM1_WASI_SDK` to reuse an installation. Outputs are `build/preview/index.html`, `build/dx7/generated/FM1_OFFICIAL_OPEN.fwsc` and `build/official-web/FM1-Official-Open-Source.html`.
-
-The [per-track tuning API](app/instrument.h) supports custom tuning; a dedicated tuning editor is not included.
-
-## License
-
-APP: [GPLv3 with the FM1 SDK linking exception](LICENSE.md). The device engine is supplied as a binary SDK with separate terms. Retain the applicable [SDK terms, third-party licenses and contributor notices](THIRD_PARTY.md) when distributing builds.
+## Flashing safely
+Run `.\Preflight-MS1.ps1` after every build and read `docs\MS1-SAFE-FLASHING.md` before flashing; it explains the routine, safe mode (`Set-MS1-Features.ps1`) and how to recover a unit that will not boot.

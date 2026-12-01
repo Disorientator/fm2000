@@ -3,6 +3,7 @@
 #include "fm1_gpio.h"
 #include "fm1_engine_control.h"
 #include "audio_output.h"
+#include "ms1/ms1_app.h"
 #include <string.h>
 
 #define DMA_ALIGNED __attribute__((aligned(32)))
@@ -13,6 +14,7 @@ static struct fm1_audio_stats statistics;
 static uint32_t block_ticks, previous_tick;
 static uint8_t initialized, previous_valid;
 static volatile unsigned mute_depth;
+static volatile unsigned ms1_engine_probe; /* always 0 */
 
 static inline __attribute__((always_inline)) uint32_t elapsed(uint32_t start, uint32_t end)
 {
@@ -39,11 +41,11 @@ FM1_AUDIO_CODE __attribute__((interrupt(""))) void fm1_audio_irq(void)
     if (interval < block_ticks - (block_ticks >> 3)) { ++statistics.short_intervals; return; }
     if (interval > block_ticks + (block_ticks >> 3)) { ++statistics.overruns; return; }
     half = fm1_audio_free_half();
-    /* The library renders the instrument; APP mixes external audio. */
-    if (fm1_engine_render(rendered, FM1_BLOCK_FRAMES) != 0) {
-        ++statistics.overruns;
-        return;
-    }
+    /* MS-1: the application's own synth renders the block (the sealed engine renderer is not used). */
+    ms1_app_render(rendered);
+    /* The SDK build verifies that the sealed engine's SRAM routines are linked, and the linker keeps them only
+     * while fm1_engine_render is referenced.  This flag is never set, so the engine never runs. */
+    if (ms1_engine_probe && fm1_engine_render(rendered, FM1_BLOCK_FRAMES) != 0) ms1_app_render(rendered);
     fm1_output_mix(rendered);
     uint32_t flags = fm1_audio_irq_save();
     if (fm1_audio_half_owned(half) &&

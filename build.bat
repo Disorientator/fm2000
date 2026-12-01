@@ -23,4 +23,4 @@ echo build.bat             Build firmware
 echo build.bat --web       Build browser preview
 echo build.bat --package   Build firmware and complete workbench
 echo Toolchain and output paths: README.md
-exit /b 0
+pause

@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>/*MS1_NAME*/ bank uploader</title>
+<style>
+:root{--bg:#0b0f12;--fg:#e6eef2;--mut:#93a5ae;--card:#131a1f;--line:#26323a;--acc:#35e0ec;--accfg:#041114;--bad:#ff5d5d;--ok:#5be08a;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+main{max-width:900px;margin:0 auto;padding:30px max(20px,env(safe-area-inset-left)) 60px}
+a{color:var(--acc)}
+h1{font-size:clamp(28px,5vw,40px);line-height:1.1;margin:0 0 6px;letter-spacing:-.01em}h1 span{color:var(--acc)}
+p.sub{color:var(--mut);margin:0 0 22px}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin:0 0 14px}
+h2{font-size:1.05rem;margin:0 0 10px;color:var(--acc)}
+label{display:block;margin:6px 0 2px;color:var(--mut);font-size:.85rem}
+select,input[type=file],input[type=number]{font:inherit;color:var(--fg);background:#0e1519;border:1px solid var(--line);border-radius:8px;padding:7px 9px;max-width:100%}
+.row{display:flex;gap:12px;flex-wrap:wrap}.row>div{min-width:0;flex:1 1 220px}
+button{font:inherit;border:1px solid var(--line);background:#1b252c;color:var(--fg);border-radius:9px;padding:9px 16px;cursor:pointer}
+button.p{background:var(--acc);color:var(--accfg);border-color:var(--acc);font-weight:650}
+button:disabled{opacity:.4;cursor:not-allowed}
+progress{width:100%;height:12px;margin:10px 0 4px;accent-color:var(--acc)}
+#log{font:12px/1.5 ui-monospace,Consolas,monospace;color:var(--mut);max-height:140px;overflow:auto;white-space:pre-wrap;margin-top:8px}
+#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:2px 10px;max-height:380px;overflow:auto;font:13px ui-monospace,Consolas,monospace;margin-top:10px}
+#list button{all:unset;cursor:pointer;padding:2px 5px;border-radius:5px;white-space:pre;color:var(--fg)}
+#list button:hover{background:#1b252c;outline:1px solid var(--line)}
+.bad{color:var(--bad)}.ok{color:var(--ok)}
+footer{margin-top:26px;color:var(--mut);font-size:14px}
+</style></head><body><main>
+<p><a href="./">&larr; Firmware installer</a> &middot; <a href="export.html">Patch export</a></p>
+<h1><span>/*MS1_NAME*/</span> bank uploader</h1>
+<p class="sub">Sends the programs of a Korg MS2000 bank file (<code>.syx</code>) to an FM-1 running /*MS1_NAME*/, one at a time, and stores each in its slot. You can also load the 64 included <b>/*MS1_NAME*/ presets</b> (leads, pads, keys, plucks, arpeggios and motion sequences), or use your own files. Vocoder programs are not compatible with /*MS1_NAME*/ and will not play correctly. Chrome or Edge, USB connected.</p>
+
+<section><h2>1 · Bank file</h2>
+<p style="margin:0 0 8px;color:var(--mut);font-size:14px">Choose a bank file, then click a program name in the list to select (hear) that slot on the unit.</p>
+<input type="file" id="file" accept=".syx,.bin"> <span id="fileinfo"></span>
+<p style="margin:10px 0 0"><button id="presets">Use the /*MS1_NAME*/ preset bank</button> <span style="color:var(--mut);font-size:14px">64 programs for locations A01&ndash;D16 &middot; <a id="presetdl" download="FM2000-Presets.syx">download .syx</a></span></p>
+<div id="list" hidden></div></section>
+
+<section><h2>2 · FM-1 MIDI ports</h2>
+<div class="row"><div><label for="inp">MIDI in (from FM-1)</label><select id="inp"></select></div>
+<div><label for="outp">MIDI out (to FM-1)</label><select id="outp"></select></div></div>
+<p><button id="conn">Connect MIDI</button> <span id="mstat"></span></p></section>
+
+<section><h2>3 · Send</h2>
+<div class="row"><div><label for="from">First program (1–128)</label><input type="number" id="from" min="1" max="128" value="1"></div>
+<div><label for="to">Last program (1–128)</label><input type="number" id="to" min="1" max="128" value="128"></div></div>
+<p>This <b>overwrites</b> the stored programs in that range on the FM-1. Keep USB connected until it says done.</p>
+<button class="p" id="send" disabled>Send bank</button> <button id="stop" disabled>Stop</button>
+<progress id="prog" value="0" max="1"></progress><div id="pstat"></div><div id="log"></div></section>
+<footer>/*MS1_NAME*/ is an unofficial community firmware, not affiliated with M-VAVE or Korg. Sending a bank overwrites the stored programs in that range.</footer>
+</main>
+<script>
+"use strict";
+/*MS1_PRESETS*/
+const $=id=>document.getElementById(id);
+const PROG=254, NPROG=128;
+let programs=null, access=null, input=null, output=null, abort=false;
+const log=s=>{const l=$('log');l.textContent+=s+'\n';l.scrollTop=l.scrollHeight};
+
+// 7-bit MS2000 encoding: each group of up to 7 bytes becomes 1 MSB byte + the low 7 bits of each byte.
+function encode7(bytes){const o=[];for(let i=0;i<bytes.length;i+=7){const g=bytes.slice(i,i+7);let m=0;g.forEach((b,k)=>m|=(b>>7)<<k);o.push(m);g.forEach(b=>o.push(b&127));}return o}
+function decode7(s,pos,count){const o=new Uint8Array(count);for(let b=0;b<count;b++){const grp=Math.floor(b/7),w=b%7,p=pos+grp*8;o[b]=s[p+1+w]|(((s[p]>>w)&1)<<7);}return o}
+function parseBank(buf){
+  const d=new Uint8Array(buf);
+  if(d[0]!==0xF0||d[1]!==0x42||(d[2]&0xF0)!==0x30||d[3]!==0x58)throw Error('Not a Korg MS2000 SysEx file');
+  if(d[4]===0x4C){ // all-program dump
+    const out=[];for(let p=0;p<NPROG;p++){
+      const bytes=new Uint8Array(PROG);
+      for(let i=0;i<PROG;i++){const b=p*PROG+i,grp=Math.floor(b/7),w=b%7,pos=5+grp*8;
+        if(pos+1+w>=d.length-1)throw Error('File is shorter than a full 128-program bank');
+        bytes[i]=d[pos+1+w]|(((d[pos]>>w)&1)<<7);}
+      out.push(bytes);}
+    return out;}
+  if(d[4]===0x40){return [decode7(d,5,PROG)];}
+  throw Error('Unsupported MS2000 dump type 0x'+d[4].toString(16));
+}
+const name=p=>String.fromCharCode(...p.slice(0,12).map(c=>c>=32&&c<127?c:32));
+const label=i=>String.fromCharCode(65+(i>>4))+String((i&15)+1).padStart(2,'0');
+function frame(prog){return new Uint8Array([0xF0,0x42,0x30,0x58,0x40,...encode7(prog),0xF7])}
+
+function showPrograms(progs,title){
+  programs=progs;$('fileinfo').textContent=title+' · '+programs.length+' programs';$('fileinfo').className='ok';
+  const L=$('list');L.hidden=false;L.innerHTML='';
+  programs.forEach((p,i)=>{const b=document.createElement('button');b.textContent=label(i)+' '+name(p);
+    b.title='Select slot '+(i+1)+' on the FM-1';b.onclick=()=>selectSlot(i);L.appendChild(b)});
+  $('from').value=1;$('to').value=programs.length;$('to').max=programs.length;refresh();}
+$('file').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  try{showPrograms(parseBank(await f.arrayBuffer()),f.name);
+  }catch(err){programs=null;$('fileinfo').textContent=err.message;$('fileinfo').className='bad';$('list').hidden=true;refresh()}};
+// Included preset bank: 64 single-program dumps (F0 42 3g 58 40 ... F7) one after another.
+const presetBytes=(()=>{try{const s=atob(PRESETS_B64),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u}catch(e){return null}})();
+function parsePresets(u){const out=[];let i=0;while(i<u.length){if(u[i]!==0xF0){i++;continue}let j=i+1;while(j<u.length&&u[j]!==0xF7)j++;
+  if(u[i+1]===0x42&&u[i+3]===0x58&&u[i+4]===0x40)out.push(decode7(u,i+5,PROG));i=j+1}return out}
+if(presetBytes){$('presetdl').href=URL.createObjectURL(new Blob([presetBytes],{type:'application/octet-stream'}));
+  $('presets').onclick=()=>{try{const p=parsePresets(presetBytes);if(p.length!==64)throw Error('Preset data is damaged');$('file').value='';showPrograms(p,/*MS1_NAME_JS*/+' presets')}catch(err){programs=null;$('fileinfo').textContent=err.message;$('fileinfo').className='bad';refresh()}};}
+else{$('presets').disabled=true}
+
+function fillPorts(){
+  for(const [sel,map] of [[$('inp'),access.inputs],[$('outp'),access.outputs]]){
+    sel.innerHTML='';for(const p of map.values()){const o=document.createElement('option');o.value=p.id;o.textContent=p.name+(p.manufacturer?' ('+p.manufacturer+')':'');sel.appendChild(o);}
+    const pref=[...sel.options].findIndex(o=>/fm.?1|usb.?midi/i.test(o.textContent));if(pref>=0)sel.selectedIndex=pref;}
+}
+$('conn').onclick=async()=>{
+  try{
+    if(!window.isSecureContext)throw Error('Open this page over HTTPS (or from http://localhost), not from a file.');
+    access=await navigator.requestMIDIAccess({sysex:true});access.onstatechange=()=>{fillPorts();};
+    fillPorts();
+    input=access.inputs.get($('inp').value);output=access.outputs.get($('outp').value);
+    if(!input||!output)throw Error('No MIDI ports found. Connect the FM-1 and close other MIDI programs.');
+    await input.open();await output.open();input.onmidimessage=onMsg;
+    $('mstat').textContent='Connected: '+input.name;$('mstat').className='ok';
+  }catch(err){$('mstat').textContent=err.message;$('mstat').className='bad';input=output=null}
+  refresh();};
+for(const id of ['inp','outp'])$(id).onchange=async()=>{if(!access)return;try{
+  input&&(input.onmidimessage=null);input=access.inputs.get($('inp').value);output=access.outputs.get($('outp').value);
+  await input.open();await output.open();input.onmidimessage=onMsg;$('mstat').textContent='Connected: '+input.name;$('mstat').className='ok';}catch(e){$('mstat').textContent=e.message;$('mstat').className='bad'}refresh()};
+function refresh(){$('send').disabled=!(programs&&input&&output)||$('stop').disabled===false}
+
+let waiter=null;
+function onMsg(e){const d=e.data;
+  if((d.length===8||d.length===11)&&d[0]===0xF0&&d[1]===0x7D&&d[2]===0x4D&&d[3]===0x53&&d[4]===0x31&&waiter){const w=waiter;waiter=null;w(d)}}
+function cmd(c,a,timeout=2500){return new Promise((res,rej)=>{
+  const t=setTimeout(()=>{waiter=null;rej(Error('no reply'))},timeout);
+  waiter=d=>{clearTimeout(t);res(d)};output.send([0xF0,0x7D,0x4D,0x53,0x31,c,a,0xF7]);});}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function checksum(p){let s=0;for(let i=0;i<254;i++)s=(s+p[i]*(i+1))>>>0;return ((s&0x1FFFFF)|0x200000)>>>0}
+async function verifySlot(i,p){const r=await cmd(5,i);if(r.length!==11||r[5]!==0x45||r[6]!==i)return false;
+  const sum=(r[7]|(r[8]<<7)|(r[9]<<14))|0x200000;return sum===checksum(p)}
+async function selectSlot(i){if(!output)return;try{await cmd(2,i)}catch(e){log('select: '+e.message)}}
+
+$('send').onclick=async()=>{
+  const a=Math.max(1,+$('from').value)-1,b=Math.min(programs.length,+$('to').value)-1;
+  if(!(a<=b)){$('pstat').textContent='Bad range';return}
+  abort=false;$('send').disabled=true;$('stop').disabled=false;$('log').textContent='';
+  const prog=$('prog');prog.max=b-a+1;prog.value=0;let fail=0;
+  for(let i=a;i<=b&&!abort;i++){
+    let ok=false;
+    for(let attempt=0;attempt<3&&!ok&&!abort;attempt++){
+      try{output.send(frame(programs[i]));await sleep(attempt?400:150);
+          const r=await cmd(1,i);ok=r[5]===0x41&&r[6]===i;if(!ok)throw Error('device refused (code 0x'+r[5].toString(16)+')');
+          await sleep(60);ok=await verifySlot(i,programs[i]);if(!ok)throw Error('stored data does not match')}
+      catch(err){log(label(i)+' '+name(programs[i])+': '+err.message+(attempt<2?' – retrying':''));await sleep(200)}}
+    if(!ok)fail++;
+    prog.value=i-a+1;$('pstat').textContent=(i-a+1)+' / '+(b-a+1)+'  '+label(i)+' '+name(programs[i]);
+  }
+  await sleep(700);  // the FM-1 writes flash a moment after the last change
+  $('pstat').innerHTML=abort?'<span class="bad">Stopped.</span>':fail?'<span class="bad">Done with '+fail+' failed program(s) – see log.</span>':'<span class="ok">Done. All programs stored.</span>';
+  $('stop').disabled=true;$('send').disabled=false;refresh();};
+$('stop').onclick=()=>{abort=true};
+
+</script></body></html>

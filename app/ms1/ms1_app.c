@@ -1,0 +1,304 @@
+/* MS-1 application layer.  Written for this project against the public FM-1 SDK headers. */
+#include "ms1_app.h"
+#include "ms1_clock.h"
+#include "ms1_synth.h"
+#include "ms1_store.h"
+#include "ms1_arp.h"
+#include "fm1.h"
+#include "fm1_engine_control.h"
+#include <string.h>
+#include <stdlib.h>
+
+#define RATE 44118.f   /* real I2S rate of the FM-1 (FM1_AUDIO_HARDWARE_RATE) */
+
+static struct ms1_synth synth;
+static struct ms1_arp arp;
+static void key(unsigned n, unsigned v) {
+    if ((ms1_features(&synth) & MS1_FEAT_ARP) && ms1_arp_key(&synth, &arp, (uint8_t)n, (uint8_t)v, v != 0)) return;
+    if (v) ms1_note_on(&synth, (uint8_t)n, (uint8_t)v); else ms1_note_off(&synth, (uint8_t)n);
+}
+static volatile uint8_t ready;
+#define WARM_HOLD 140U   /* blocks of silence after start-up (about 0.4 s) */
+#define WARM_RAMP 35U    /* blocks of fade-in (about 0.1 s) */
+static uint16_t warm;
+static int slot_now = -1;
+static uint8_t modified;
+static uint8_t want[MS1_PROG_BYTES];
+static uint8_t want_valid;
+static const char *notice_text;
+static uint32_t notice_until;
+
+/* ---- audio ------------------------------------------------------------------------- */
+FM1_AUDIO_CODE void ms1_app_render(int32_t *out) {
+    if (!ready) {
+        for (unsigned i = 0; i < FM1_BLOCK_WORDS; ++i) { out[i] = 0; __asm__ volatile("" ::: "memory"); }   /* barrier: no hidden memset call (flash code) in the audio interrupt */
+        return;
+    }
+    ms1_render_q23(&synth, out, FM1_BLOCK_FRAMES);
+    /* Start-up: hold the output at silence for ~0.4 s (the I2S clocks and codec settle), then fade in over ~0.1 s, so nothing the
+     * firmware renders can add to the power-on pop.  The synth keeps running underneath, so events are not lost. */
+    if (warm < WARM_HOLD + WARM_RAMP) {
+        const float g = warm < WARM_HOLD ? 0.f : (float)(warm - WARM_HOLD + 1U) * (1.f / (float)WARM_RAMP);
+        for (unsigned i = 0; i < FM1_BLOCK_WORDS; ++i) out[i] = (int32_t)((float)out[i] * g);
+        ++warm;
+    }
+}
+
+/* ---- built-in starter program: a plain saw patch written for this project ----------- */
+static void init_program(uint8_t p[MS1_PROG_BYTES]) {
+    memset(p, 0, MS1_PROG_BYTES);
+    memcpy(p, "INIT Saw    ", 12);
+    p[18] = 60; p[31] = 120; p[34] = 80; p[35] = 1;   /* arpeggiator gate 80%, resolution 1/16 */   /* program-level bytes as in the browser simulator */
+    for (unsigned t = 0; t < 2; ++t) {
+        uint8_t *b = p + 38 + 108 * t;
+        b[1] = 0x40; b[3] = 64; b[4] = 66; b[5] = 64; b[6] = 64;
+        b[13] = 64; b[14] = 64; b[16] = 127;
+        b[20] = 84; b[21] = 22; b[22] = 64 + 24; b[23] = 64; b[24] = 64 + 32;
+        b[25] = 127; b[26] = 64; b[28] = 64 + 12; b[29] = 64;
+        b[31] = 70; b[32] = 24; b[33] = 40; b[34] = 2; b[35] = 60; b[36] = 127; b[37] = 40;
+        b[39] = 50; b[42] = 50;
+        for (unsigned i = 0; i < 4; ++i) b[45 + 2 * i] = 64;
+        b[52] = 3; b[53] = 0xF0;   /* sequencer: resolution 1/16, last step 16 (it is off) */
+        for (unsigned k = 0; k < 3; ++k) for (unsigned i = 0; i < 16; ++i) b[54 + 18 * k + 2 + i] = 64;   /* motion sequencer steps = 0 (stored 64 = centre) */
+    }
+}
+static void notice(const char *text, uint32_t now) { notice_text = text; notice_until = now + 2500U; }
+void ms1_app_notify(const char *text) { notice(text, fm1_millis()); }
+const char *ms1_app_notice(uint32_t now) { return (notice_text && (int32_t)(notice_until - now) > 0) ? notice_text : NULL; }
+
+/* ---- program handling ---------------------------------------------------------------- */
+static void stage(const uint8_t *p, uint32_t now) {
+    memcpy(want, p, MS1_PROG_BYTES);
+    want_valid = 1;
+    int r = ms1_stage_program(&synth, want);
+    if (r == 0) want_valid = 0;
+    else if (r == -1) { want_valid = 0; notice("VOCODER NOT SUPPORTED", now); }   /* -2: still pending, poll retries */
+}
+void ms1_app_select(unsigned s) {
+    uint8_t p[MS1_PROG_BYTES];
+    uint32_t now = fm1_millis();
+    if (s >= MS1_SLOTS) return;
+    if (ms1_store_read(s, p) != 0) { init_program(p); notice("EMPTY SLOT - INIT", now); }
+    slot_now = (int)s; modified = 0;
+    ms1_arp_reset(&synth, &arp); ms1_all_notes_off(&synth);
+    stage(p, now);
+}
+int ms1_app_save(void) {
+    if (slot_now < 0) { notice("NO SLOT - USE STORE", fm1_millis()); return -1; }
+    if (ms1_store_write((unsigned)slot_now, ms1_raw_program(&synth)) != 0) { notice("SAVE FAILED", fm1_millis()); return -2; }
+    modified = 0; notice("SAVED", fm1_millis());
+    return 0;
+}
+int ms1_app_store_to(unsigned slot) {
+    if (slot >= MS1_SLOTS) return -1;
+    if (ms1_store_write(slot, ms1_raw_program(&synth)) != 0) { notice("STORE FAILED", fm1_millis()); return -2; }
+    slot_now = (int)slot; modified = 0; notice("STORED", fm1_millis());
+    return 0;
+}
+int ms1_app_delete(unsigned slot) {
+    if (slot >= MS1_SLOTS) return -1;
+    if (ms1_store_clear(slot) != 0) { notice("DELETE FAILED", fm1_millis()); return -2; }
+    if ((int)slot == slot_now) modified = 1;   /* the edit buffer is no longer backed by a stored program */
+    notice("DELETED", fm1_millis());
+    return 0;
+}
+void ms1_app_init_edit(void) {
+    uint8_t p[MS1_PROG_BYTES];
+    init_program(p);
+    ms1_arp_reset(&synth, &arp); ms1_all_notes_off(&synth);
+    stage(p, fm1_millis()); modified = 1; notice("INIT PROGRAM", fm1_millis());
+}
+int ms1_app_slot(void) { return slot_now; }
+const uint8_t *ms1_app_program(void) { return ms1_raw_program(&synth); }
+int ms1_app_seq_step(unsigned part) { return ms1_seq_step(&synth, part); }
+static struct ms1_globals glob;
+static struct ms1_clock clk; static uint8_t clk_ext;                          /* clock estimator; 1 while the external clock is in use */
+#define CLKQ 64
+static volatile uint32_t clk_q[CLKQ]; static volatile uint32_t clk_w, clk_r;   /* realtime events from the MIDI task: status | timestamp << 8 */
+float ms1_app_clock_bpm(void) { return clk.bpm; }
+int ms1_app_clock_active(void) { return clk_ext; }
+static volatile uint8_t midi_ch;   /* 0 = omni, 1..16 */
+static void apply_globals(void) { clk_ext = 0xFF;   /* forces clock_poll to apply the (possibly changed) clock mode */ midi_ch = glob.midiCh; ms1_set_global_pitch(&synth, (float)glob.transpose + (float)glob.tune / 100.f); }
+const struct ms1_globals *ms1_app_globals(void) { return &glob; }
+void ms1_app_set_globals(const struct ms1_globals *g) { glob = *g; apply_globals(); ms1_globals_save(&glob); }
+unsigned ms1_app_modified(void) { return modified; }
+void ms1_app_edit(unsigned off, uint8_t v) { if (off < MS1_PROG_BYTES) { ms1_edit_byte(&synth, off, v); modified = 1; } }
+void ms1_app_note(unsigned n, unsigned v) { key(n, v); }
+void ms1_app_all_off(void) { ms1_arp_reset(&synth, &arp); ms1_all_notes_off(&synth); }
+
+/* ---- MIDI input (routing task -> control task ring) ------------------------------------ */
+enum { RING = 64 };
+static volatile uint32_t ring[RING];
+static volatile unsigned ring_w, ring_r;
+static volatile int pc_pending = -1;
+static void barrier(void) {
+#ifndef FM1_HOST_TEST
+    __asm__ volatile("csync" ::: "memory");
+#endif
+}
+void ms1_app_midi_in(unsigned source, const uint8_t *m, size_t n) {
+    (void)source;
+    if (!m || n < 1 || n > 3) return;
+    if (m[0] == 0xF8 || m[0] == 0xFA || m[0] == 0xFB || m[0] == 0xFC) {   /* realtime: no channel; keep the arrival time */
+        unsigned w = clk_w; if (w - clk_r >= CLKQ) return;
+        clk_q[w % CLKQ] = (uint32_t)m[0] | ((fm1_millis() & 0xFFFFFFu) << 8); barrier(); clk_w = w + 1U; return;
+    }
+    unsigned st = m[0] & 0xF0U;
+    if (midi_ch && (unsigned)(m[0] & 15U) != (unsigned)midi_ch - 1U) return;   /* another MIDI channel */
+    if (st == 0xC0 && n >= 2) { pc_pending = m[1] & 127; return; }
+    if (st == 0xD0 && n >= 2) { unsigned w = ring_w; if (w - ring_r >= RING) return; ring[w % RING] = (uint32_t)m[0] | ((uint32_t)m[1] << 8); barrier(); ring_w = w + 1U; return; }
+    if (st != 0x80 && st != 0x90 && st != 0xB0 && st != 0xE0) return;
+    if (n < 3) return;
+    unsigned w = ring_w;
+    if (w - ring_r >= RING) return;                         /* full: drop */
+    ring[w % RING] = (uint32_t)m[0] | ((uint32_t)m[1] << 8) | ((uint32_t)m[2] << 16);
+    barrier();
+    ring_w = w + 1U;
+}
+static void drain_midi(void) {
+    while (ring_r != ring_w) {
+        uint32_t e = ring[ring_r % RING];
+        barrier();
+        ring_r = ring_r + 1U;
+        unsigned st = e & 0xF0U, a = (e >> 8) & 127U, b = (e >> 16) & 127U;
+        if (st == 0x90 && b) key(a, b);
+        else if (st == 0x80 || st == 0x90) key(a, 0);
+        else if (st == 0xB0 && (a == 123 || a == 120)) { ms1_arp_reset(&synth, &arp); ms1_all_notes_off(&synth); }
+        else if (st == 0xB0) ms1_control_change(&synth, (uint8_t)a, (uint8_t)b);
+        else if (st == 0xE0) ms1_pitch_bend(&synth, (b << 7) | a);
+        else if (st == 0xD0) ms1_pressure(&synth, (uint8_t)a);
+    }
+}
+
+/* ---- SysEx ------------------------------------------------------------------------------
+ * 1. MS2000 "current program data dump" (F0 42 3g 58 40 <data> F7): loaded into the edit buffer.
+ * 2. MS-1 command  F0 7D 'M' 'S' '1' cmd arg F7:  cmd 1 = store the edit buffer in slot arg,
+ *    cmd 2 = select slot arg, cmd 6 = read the edit buffer (see below).  The reply is the same frame with cmd | 0x40 on success. */
+static uint8_t sx[1024];
+static volatile unsigned sx_len;
+static uint8_t sx_source;
+static volatile unsigned sx_drops;   /* SysEx messages dropped because the previous one was still being handled */
+void ms1_app_sysex_in(const uint8_t *m, size_t n) {
+    if (!m || n < 6 || n > sizeof sx) { sx_drops++; return; }
+    if (sx_len) { sx_drops++; return; }
+    sx_source = (uint8_t)fm1_midi_input_source();
+    memcpy(sx, m, n);
+    barrier();
+    sx_len = (unsigned)n;
+    fm1_control_request();
+}
+static void sysex_reply(unsigned cmd, unsigned arg) {
+    uint8_t r[8] = {0xF0, 0x7D, 'M', 'S', '1', (uint8_t)cmd, (uint8_t)arg, 0xF7};
+    (void)fm1_midi_send_port(sx_source, r, sizeof r);
+}
+static void handle_sysex(uint32_t now) {
+    unsigned n = sx_len;
+    if (!n) return;
+    if (sx[0] == 0xF0 && sx[n - 1] == 0xF7) {
+        if (n == 8 && sx[1] == 0x7D && sx[2] == 'M' && sx[3] == 'S' && sx[4] == '1') {
+            unsigned cmd = sx[5], arg = sx[6];
+            if (cmd == 1 && arg < MS1_SLOTS) {
+                if (ms1_store_write(arg, want_valid ? want : ms1_raw_program(&synth)) == 0) {   /* a dump that is still waiting to be staged is the newest program */ slot_now = (int)arg; modified = 0; notice("STORED", now); sysex_reply(0x41, arg); }
+                else sysex_reply(0x7F, arg);
+            } else if (cmd == 2 && arg < MS1_SLOTS) { ms1_app_select(arg); sysex_reply(0x42, arg); }
+            else if (cmd == 3) { ms1_set_features(&synth, (uint8_t)arg); if (!(arg & MS1_FEAT_ARP)) ms1_arp_reset(&synth, &arp); sysex_reply(0x43, ms1_features(&synth)); }
+            else if (cmd == 4) sysex_reply(0x44, ms1_features(&synth));
+            else if (cmd == 5 && arg < MS1_SLOTS) {   /* verify: 21-bit checksum of the stored program (0 = empty) */
+                uint8_t p[MS1_PROG_BYTES]; uint32_t sum = 0;
+                if (ms1_store_read(arg, p) == 0) { for (unsigned i = 0; i < MS1_PROG_BYTES; i++) sum += (uint32_t)p[i] * (i + 1u); sum = (sum & 0x1FFFFFu) | 0x200000u; }
+                else sum = 0;
+                uint8_t r[11] = {0xF0, 0x7D, 'M', 'S', '1', 0x45, (uint8_t)arg, (uint8_t)(sum & 127u), (uint8_t)((sum >> 7) & 127u), (uint8_t)((sum >> 14) & 127u), 0xF7};
+                (void)fm1_midi_send_port(sx_source, r, sizeof r);
+            }
+            else if (cmd == 6) {   /* read the edit buffer out for the export page: two program bytes per 11-byte reply (cmd 0x47, arg = index 0..126); arg 127 = checksum (cmd 0x48) */
+                const uint8_t *pp = want_valid ? want : ms1_raw_program(&synth);
+                if (arg < 127) {
+                    const unsigned i = arg * 2u; const uint8_t b0 = pp[i], b1 = i + 1u < MS1_PROG_BYTES ? pp[i + 1u] : 0;
+                    uint8_t r[11] = {0xF0, 0x7D, 'M', 'S', '1', 0x47, (uint8_t)arg, (uint8_t)(b0 & 127u), (uint8_t)(b1 & 127u), (uint8_t)((b0 >> 7) | ((b1 >> 7) << 1)), 0xF7};
+                    (void)fm1_midi_send_port(sx_source, r, sizeof r);
+                } else {
+                    uint32_t sum = 0; for (unsigned i = 0; i < MS1_PROG_BYTES; i++) sum += (uint32_t)pp[i] * (i + 1u);
+                    sum = (sum & 0x1FFFFFu) | 0x200000u;
+                    uint8_t r[11] = {0xF0, 0x7D, 'M', 'S', '1', 0x48, 0, (uint8_t)(sum & 127u), (uint8_t)((sum >> 7) & 127u), (uint8_t)((sum >> 14) & 127u), 0xF7};
+                    (void)fm1_midi_send_port(sx_source, r, sizeof r);
+                }
+            }
+            else sysex_reply(0x7F, arg);
+        } else if (n > 6 && sx[1] == 0x42 && (sx[2] & 0xF0) == 0x30 && sx[3] == 0x58 && sx[4] == 0x40) {
+            uint8_t p[MS1_PROG_BYTES];
+            if (ms1_bank_extract(sx, n, 0, p)) {
+                stage(p, now); slot_now = -1; modified = 1; notice("SYSEX PROGRAM LOADED", now);
+                uint32_t sum = 0; for (unsigned i = 0; i < MS1_PROG_BYTES; i++) sum += (uint32_t)p[i] * (i + 1u);
+                sum = (sum & 0x1FFFFFu) | 0x200000u;   /* reply cmd 0x46: checksum of the program just accepted (same sum as verify) */
+                uint8_t r[11] = {0xF0, 0x7D, 'M', 'S', '1', 0x46, (uint8_t)(sx_drops & 127u), (uint8_t)(sum & 127u), (uint8_t)((sum >> 7) & 127u), (uint8_t)((sum >> 14) & 127u), 0xF7};
+                (void)fm1_midi_send_port(sx_source, r, sizeof r);
+            }
+            else notice("BAD SYSEX", now);
+        }
+    }
+    sx_len = 0;
+}
+
+/* ---- control task --------------------------------------------------------------------- */
+void ms1_app_init(void) {
+    ms1_init(&synth, RATE); ms1_arp_init(&arp);
+    (void)ms1_globals_load(&glob); apply_globals();
+    ms1_fx_attach(&synth.fx, malloc(MS1_FX_BYTES), MS1_FX_BYTES);   /* delay memory from the heap, not from the linked image; NULL leaves the effects off */
+    ready = 1;
+    ring_w = ring_r = 0; sx_len = 0; pc_pending = -1; clk_w = clk_r = 0; ms1_clock_init(&clk);
+    ms1_app_select(0);
+}
+static void clock_poll(uint32_t now) {
+    while (clk_r != clk_w) {
+        const uint32_t e = clk_q[clk_r % CLKQ]; clk_r++;
+        const unsigned st = e & 255U;
+        if (st == 0xF8) {
+            ms1_clock_pulse(&clk, e >> 8, now);
+            if (clk_ext) { ms1_arp_clock(&synth, &arp, now); ms1_clock_tick(&synth, clk.run); }
+        } else if (st == 0xFA) { clk.run = 1; ms1_arp_clock_start(&synth, &arp); if (clk_ext) (void)ms1_sync_timbre(&synth, 2); }
+        else if (st == 0xFB) { clk.run = 1; ms1_arp_clock_run(&synth, &arp, 1); }
+        else { clk.run = 0; ms1_arp_clock_run(&synth, &arp, 0); }
+    }
+    const int want = glob.clock == 1 || (glob.clock == 2 && ms1_clock_present(&clk, now));
+    if (want != clk_ext || (want && clk.bpm != synth.tempoExt)) {
+        clk_ext = (uint8_t)want;
+        ms1_set_tempo_ext(&synth, want ? clk.bpm : 0.f);
+        ms1_arp_ext(&synth, &arp, want, clk.bpm);
+    }
+    ms1_clock_lock(&synth, clk_ext && clk.run && ms1_clock_present(&clk, now));
+}
+void ms1_app_poll(uint32_t now) {
+    drain_midi();
+    clock_poll(now);
+    handle_sysex(now);
+    if (pc_pending >= 0) { int s = pc_pending; pc_pending = -1; ms1_app_select((unsigned)s); }
+    if (want_valid && ms1_stage_program(&synth, want) == 0) want_valid = 0;
+    ms1_control_tick(&synth);
+    if (ms1_features(&synth) & MS1_FEAT_ARP) ms1_arp_tick(&synth, &arp, now);
+    ms1_store_poll(now, 0);
+}
+
+/* ---- hooks the sealed engine library expects from the application ------------------------
+ * The instrument/sequencer/project parts of the original application are not part of MS-1,
+ * so these do nothing.  Those in SRAM are called from the library's audio path. */
+void groove_fm_library_init(void) {}
+FM1_AUDIO_CODE void groove_fm_program(uint8_t patch[156], unsigned program) { (void)program; for (unsigned i = 0; i < 156; ++i) patch[i] = 0; }
+FM1_AUDIO_CODE unsigned groove_midi_mode(unsigned track) { (void)track; return 0; }
+FM1_AUDIO_CODE void groove_midi_note(unsigned track, unsigned note, unsigned velocity) { (void)track; (void)note; (void)velocity; }
+FM1_AUDIO_CODE void groove_midi_track_reset(unsigned track) { (void)track; }
+FM1_AUDIO_CODE void groove_midi_transport(unsigned owner, uint8_t status) { (void)owner; (void)status; }
+FM1_AUDIO_CODE void groove_midi_clock(unsigned owner, unsigned tempo) { (void)owner; (void)tempo; }
+void groove_midi_clock_reset(void) {}
+void groove_midi_init(void) {}
+void groove_midi_poll(void) {}
+void groove_midi_panic(void) {}
+void groove_project_init(void) {}
+void groove_project_poll(void) {}
+void groove_project_metadata(const void *project) { (void)project; }
+void groove_project_name(char name[13]) { memcpy(name, "MS-1        ", 12); name[12] = 0; }
+static uint32_t project_scratch[1024 + 16];   /* 4064+ bytes, in case the library ever asks for it */
+void *groove_project_scratch(void) { return project_scratch; }
+void groove_samples_init(void) {}
+void groove_samples_poll(void) {}
+void groove_transfer_init(void) {}
+void groove_transfer_poll(void) {}

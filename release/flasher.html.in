@@ -1,0 +1,280 @@
+<!doctype html>
+<!-- Release page template for the community firmware. The flashing code is the FM1 SDK updater (GPL-3.0-only WITH GPL-3.0-linking-exception), embedded unchanged below. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>/*MS1_NAME*/ firmware for the M-VAVE FM-1</title>
+<style>
+:root{--bg:#0b0f12;--panel:#131a1f;--line:#26323a;--text:#e6eef2;--dim:#93a5ae;--cyan:#35e0ec;--amber:#ffb23e;--red:#ff5d5d;--green:#5be08a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+main{max-width:980px;margin:0 auto;padding:0 20px 60px}
+a{color:var(--cyan)}
+header.hero{padding:56px 0 34px;border-bottom:1px solid var(--line);position:relative;overflow:hidden}
+header.hero svg{position:absolute;right:-20px;top:18px;width:430px;max-width:60%;opacity:.55;pointer-events:none}
+.support{text-align:right;margin:12px 0 0}
+.coffee{display:inline-block;font-size:13px;line-height:1.2;padding:5px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);text-decoration:none}
+.coffee:hover,.coffee:focus-visible{border-color:var(--amber);color:var(--amber)}
+.pill{display:inline-block;border:1px solid var(--cyan);color:var(--cyan);border-radius:999px;padding:2px 12px;font-size:13px;letter-spacing:.06em;text-transform:uppercase}
+h1{font-size:clamp(38px,7vw,64px);line-height:1.05;margin:14px 0 10px;letter-spacing:-.02em}
+h1 span{color:var(--cyan)}
+.tag{font-size:19px;color:var(--dim);margin:0}
+@media (min-width:720px){.tag{white-space:nowrap}}
+h2{font-size:24px;margin:44px 0 16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px 18px 16px}
+.card h3{margin:0 0 6px;font-size:17px;color:var(--cyan)}
+.card p{margin:0;color:var(--dim);font-size:15px}
+.card ul{margin:6px 0 0;padding-left:18px;color:var(--dim);font-size:15px}
+.install{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px}
+.install ol{margin:0 0 14px;padding-left:20px;color:var(--dim)}
+.target{margin:14px 0;padding:10px 14px;border-left:3px solid var(--cyan);background:#0e171b;border-radius:0 8px 8px 0}
+.target b{color:var(--text)}
+label.check{display:flex;gap:10px;align-items:flex-start;margin:10px 0;cursor:pointer;color:var(--text)}
+label.check input{width:20px;height:20px;margin-top:3px;flex:0 0 auto}
+.warn{color:var(--amber);font-size:14.5px;margin:6px 0}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0 6px}
+button{font:inherit;border-radius:9px;border:1px solid var(--line);background:#1b252c;color:var(--text);padding:10px 18px;cursor:pointer}
+button.primary{background:var(--cyan);border-color:var(--cyan);color:#041114;font-weight:650}
+button:disabled{opacity:.4;cursor:not-allowed}
+progress{width:100%;height:10px;margin-top:10px;accent-color:var(--cyan)}
+#status{margin:10px 0 0;color:var(--text)}
+#next{margin:6px 0 0;color:var(--dim);font-size:14.5px}
+#error{margin:8px 0 0;color:var(--red);white-space:pre-wrap}
+dl.meta{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:16px 0 0;color:var(--dim);font-size:14px}
+dl.meta dd{margin:0;color:var(--text);word-break:break-all}
+details{margin-top:14px;color:var(--dim)}
+details summary{cursor:pointer;color:var(--text)}
+pre{white-space:pre-wrap;word-break:break-word;background:#0e1519;border:1px solid var(--line);border-radius:8px;padding:12px;max-height:360px;overflow:auto;font-size:12.5px;color:var(--dim)}
+footer{margin-top:40px;padding-top:20px;border-top:1px solid var(--line);color:var(--dim);font-size:14px}
+</style>
+</head>
+<body>
+<main>
+<header class="hero">
+<svg viewBox="0 0 430 180" fill="none" stroke="#35e0ec" stroke-width="2" aria-hidden="true"><path d="M0 130 L40 40 L40 130 L90 40 L90 130 L140 40 L140 130 L190 40 L190 130 L240 40 L240 130 L290 40 L290 130 L340 40 L340 130 L390 40 L390 130 L430 60" opacity=".5"/><path d="M0 150 C70 150 110 30 190 30 C270 30 300 150 430 150" stroke="#ffb23e"/></svg>
+<span class="pill">Community firmware &middot; v/*MS1_VERSION*/</span>
+<h1>/*MS1_NAME*/</h1>
+<p class="tag">A Korg MS2000&ndash;style virtual analog synthesizer for the M&#8209;VAVE FM&#8209;1.</p>
+</header>
+<div class="support"><a class="coffee" href="https://www.paypal.com/donate/?hosted_button_id=6XRS6GVYK8CZW" target="_blank" rel="noopener noreferrer">🍵 Buy me a coffee</a></div>
+
+<h2>What it does</h2>
+<div class="grid">
+<div class="card"><h3>Two timbres, four voices</h3><p>Single, Split or Layer programs with a movable split point. Share the four voices 1+3, 2+2 or 3+1 between the timbres. Mono, Poly or Unison assign with trigger, priority and unison detune.</p></div>
+<div class="card"><h3>Analog-style oscillators</h3><ul><li>OSC 1: Saw, Pulse, Triangle, Sine, Formant, DWGS, Noise</li><li>OSC 2: Saw, Square, Triangle with Ring and Sync</li><li>Mixer with noise, portamento and drive</li></ul><p style="margin-top:8px;font-size:13.5px">DWGS waves are approximations generated by the firmware. They do not come from Korg's ROM and will not sound identical to the original.</p></div>
+<div class="card"><h3>Filter and modulation</h3><ul><li>24 dB low-pass, 12 dB low-pass, band-pass and high-pass</li><li>Two envelopes, two LFOs with tempo sync</li><li>Four virtual patches (source &rarr; destination)</li></ul></div>
+<div class="card"><h3>Built-in effects</h3><ul><li>Tempo-syncable stereo, cross and L/R delay</li><li>Chorus/Flanger, Ensemble and Phaser</li><li>Two-band EQ</li></ul></div>
+<div class="card"><h3>Arpeggiator and motion sequencer</h3><p>Six arpeggio types with latch, swing, range and gate. A 16-step, three-lane motion sequencer with a step editor on the white keys. Both follow external MIDI clock, and the sequencer is phase-locked to it.</p></div>
+<div class="card"><h3>See what you hear</h3><p>A colour display with live graphs of the filter response, envelopes, LFO shape and EQ curve, big readable values, and knob acceleration for quick sweeps.</p></div>
+<div class="card"><h3>MIDI and programs</h3><p>128 program slots with a name editor and store, delete and init. MS2000 program dumps load over SysEx, plus program change, pitch bend, mod wheel and MIDI channel, tune and transpose settings. Vocoder programs from the MS2000 are not supported.</p></div>
+</div>
+
+<h2>Install</h2>
+<section class="install">
+<ol>
+<li>Use Chrome or Edge on a computer, with a USB data cable (not a charge-only cable).</li>
+<li>Connect the FM-1 and switch it on.</li>
+<li>Tick the box below, press <b>Connect</b> and allow MIDI/SysEx access when the browser asks.</li>
+<li>Press <b>Install</b> and keep the cable connected until it says the update is complete.</li>
+</ol>
+<div class="target" id="target"></div>
+<label class="check"><input type="checkbox" id="ack"> <span>I have saved anything on the unit I want to keep. I understand this replaces the current firmware and that installing is at my own risk.</span></label>
+<label class="check"><input type="checkbox" id="force"> <span>Force flash <small>(needed when the unit runs other firmware, for example the original M-VAVE firmware)</small></span></label>
+<p class="warn" id="force-warning" hidden>Warning: forcing a firmware onto a device it was not identified for can lose data or leave the unit unable to start, and then needs special tools to recover. Connect only the target FM-1.</p>
+<div class="row">
+<button id="connect" disabled>Connect</button>
+<button id="force-activate" hidden>Enable force flash and reconnect</button>
+<button id="install" class="primary" disabled>Install</button>
+</div>
+<p id="status" role="status" aria-live="polite">Checking the firmware inside this page&hellip;</p>
+<progress id="progress" value="0" max="100"></progress>
+<p id="next" aria-live="polite"></p>
+<p id="error" role="alert"></p>
+<p id="identity" class="warn" hidden></p>
+<details id="diag" hidden><summary>Connection details</summary><pre id="diag-text"></pre></details>
+<dl class="meta">
+<dt>Firmware</dt><dd id="m-name"></dd>
+<dt>Size</dt><dd id="m-size"></dd>
+<dt>Build ID</dt><dd id="m-build"></dd>
+</dl>
+<details><summary>Go back to the original firmware</summary>
+<p>This installs M-VAVE&rsquo;s original V15 firmware and restores its 128 factory sounds. Your own programs, sequences and settings are erased.</p>
+<div class="row"><button id="to-stock" disabled>Switch target to original V15</button><button id="to-ms1" hidden>Switch target back to /*MS1_NAME*/</button></div>
+</details>
+</section>
+
+<h2>Sounds and help</h2>
+<p class="warn"><b>Loud sounds are possible.</b> With high resonance, certain cutoff settings can produce very loud peaks. Turn your volume down before experimenting with cutoff and resonance, and take care with headphones.</p>
+<section class="install">
+<p style="margin:0 0 12px;color:var(--dim)">After installing, load a Korg MS2000 bank file (<code>.syx</code>) into the 128 program slots and pick programs from the list. A bank of 64 <b>/*MS1_NAME*/ presets</b> (leads, pads, keys, plucks, arps and sequences) is included for the first four banks, A to D. The firmware itself contains no sounds.</p>
+<div class="row"><a href="bank.html"><button type="button" class="primary">Open the bank uploader</button></a> <a href="export.html"><button type="button">Export / share a patch</button></a> <a href="help.html"><button type="button">Help and usage</button></a></div>
+</section>
+
+<footer>
+<p>/*MS1_NAME*/ is an unofficial community firmware. It is not affiliated with, endorsed by or supported by M-VAVE or Korg. M-VAVE and FM-1 are trademarks of their owners; MS2000 is a trademark of Korg Inc., used here only to describe what the sound is modelled on. No Korg ROM data is included or used. No warranty. You install it at your own risk, and M-VAVE&rsquo;s own updater can always take the unit back to the original firmware.</p>
+<details><summary>Licences, third-party notices and source</summary><pre>/*MS1_NOTICES*/</pre>
+<p style="margin:10px 0 0;font-size:13px">Licences and sources: <a href="/*MS1_SOURCE_URL*/">source code for this release</a></p></details>
+</footer>
+</main>
+
+<script>
+/*MS1_UPDATER*/
+</script>
+<script>
+const MS1_I18N=/*MS1_I18N*/;
+/*MS1_PAYLOAD*/
+(() => {
+  'use strict';
+  const $=id=>document.getElementById(id);
+  const NAME=/*MS1_NAME_JS*/, VERSION=/*MS1_VERSION_JS*/;
+  // The updater reports its messages in the SDK's source language; show English.
+  const tr=s=>{
+    if(!s)return '';
+    if(MS1_I18N[s])return MS1_I18N[s];
+    const i=s.indexOf('：');
+    if(i>0&&MS1_I18N[s.slice(0,i+1)])return MS1_I18N[s.slice(0,i+1)]+s.slice(i+1);
+    return s;
+  };
+  let pkg,ms1Pkg,stockPkg,updater,connected=false,busy=false,writing=false,same=false,migration=false,forceSuggested=false,finished='',midiRequest,watchedAccess,connecting;
+  const say=(text,progress)=>{$('status').textContent=tr(text);if(progress!==undefined)$('progress').value=progress;};
+  const fail=text=>{$('error').textContent=tr(text);};
+  function enable(){
+    const locked=busy, stock=pkg?.kind==='stock';
+    $('connect').disabled=locked||!pkg||!navigator.requestMIDIAccess||!$('ack').checked;
+    $('install').disabled=locked||!connected||migration||!updater?.link||updater.link.lost||same||!$('ack').checked;
+    $('ack').disabled=locked||!pkg;
+    $('force').disabled=locked||!pkg||stock;
+    $('to-stock').hidden=stock; $('to-stock').disabled=locked||!stockPkg;
+    $('to-ms1').hidden=!stock; $('to-ms1').disabled=locked;
+    $('force-activate').hidden=!forceSuggested||$('force').checked; $('force-activate').disabled=locked||!pkg;
+    $('install').textContent=stock?(connected&&updater?.identity==='FM-1_015'?'Restore factory sounds':'Install original V15'):$('force').checked?'Force flash':'Install';
+    $('next').textContent=!pkg?'':busy?'Working – please wait.':finished==='ms1'?'Done. The unit restarts by itself; you can start playing.':finished==='stock'?'Done. The original V15 firmware and its factory sounds are back.':
+      !$('ack').checked?'Next: tick the box above.':!connected||migration?(forceSuggested?'Other firmware detected: press “Enable force flash and reconnect”.':'Next: press Connect.'):same?'This firmware is already installed.':'Next: press the Install button.';
+  }
+  function target(){
+    const stock=pkg?.kind==='stock';
+    $('target').innerHTML='';
+    const b=document.createElement('b');b.textContent=stock?'Original M-VAVE V15':NAME+' '+VERSION;
+    $('target').append(stock?'Target: restore ':'Target: install ',b);
+    $('m-name').textContent=stock?'Original M-VAVE FM-1 V15':NAME+' '+VERSION;
+    $('m-size').textContent=(pkg.bytes/1024).toFixed(1)+' KiB';
+    $('m-build').textContent=stock?pkg.sha256.slice(0,16):pkg.build_id.slice(0,16);
+  }
+  function beginConnection(){
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(Error('Connection timed out. Check the USB cable and MIDI permission, then try again.')),12000);
+    connecting={controller,timer};return connecting;
+  }
+  async function endConnection(attempt){
+    clearTimeout(attempt.timer);
+    if(attempt.controller.signal.aborted){connected=false;await Promise.allSettled([updater?.disconnect()]);}
+    if(updater?.link)updater.link.signal=undefined;
+    if(connecting===attempt)connecting=undefined;
+  }
+  async function requestMidiAccess(signal){
+    signal?.throwIfAborted();
+    if(!navigator.requestMIDIAccess)throw Error('This browser has no Web MIDI. Use Chrome or Edge on a computer.');
+    say('Requesting MIDI access – allow MIDI / SysEx if the browser asks.');
+    if(!midiRequest){
+      const pending=navigator.requestMIDIAccess({sysex:true}).then(access=>{if(!access.sysexEnabled)throw Error('Please allow MIDI / SysEx access.');return access;});
+      midiRequest=pending;pending.catch(()=>{if(midiRequest===pending)midiRequest=undefined;});
+    }
+    const request=midiRequest;
+    try{return await FM1Web.abortable(request,signal);}catch(error){if(midiRequest===request)midiRequest=undefined;throw error;}
+  }
+  function clearConnection(text){
+    connected=false;same=false;migration=false;forceSuggested=false;finished='';
+    $('identity').hidden=true;fail('');say(text,0);
+  }
+  function connectionChanged(){
+    if(busy)return;
+    if(connected&&updater?.link?.lost)clearConnection('The device disconnected. Please connect again.');
+    enable();
+  }
+  function watch(access){
+    if(watchedAccess)watchedAccess.removeEventListener('statechange',connectionChanged);
+    watchedAccess=access;access.addEventListener('statechange',connectionChanged);
+  }
+  function showDiagnostics(d){
+    const box=$('diag');box.hidden=!d;
+    if(!d)return;
+    const list=a=>a&&a.length?a.join(', '):'none';
+    $('diag-text').textContent='MIDI inputs: '+list(d.inputs)+'\nMIDI outputs: '+list(d.outputs)+
+      (d.attempts.length?'\n\nAttempts:\n'+d.attempts.map(x=>x.input+' -> '+x.output+': '+tr(x.error)).join('\n'):'');
+  }
+  async function connectDevice(){
+    if(busy||!pkg)return;
+    busy=true;clearConnection('Searching for the FM-1…');showDiagnostics(null);enable();
+    let attemptUpdater;const attempt=beginConnection(),signal=attempt.controller.signal;
+    try{
+      if(updater)await updater.disconnect();
+      const access=await requestMidiAccess(signal);
+      watch(access);
+      updater=new FM1Web.Updater(access,pkg,say);attemptUpdater=updater;
+      const device=await updater.connect({force:$('force').checked,signal});
+      connected=true;same=!!device.same;migration=!!device.migration;forceSuggested=migration;
+      $('identity').textContent='Device: '+device.identity+(device.current?'  \u2022  installed build '+device.current.slice(0,16)+'  \u2022  this page '+(pkg.build_id||'').slice(0,16):'');$('identity').hidden=false;
+      say(pkg.kind==='stock'&&device.identity==='FM-1_015'?'Original V15 found. Its factory sounds can be restored.':
+        migration?'Device and its current firmware recognised. To replace it, press “Enable force flash and reconnect”.':
+        same?'This firmware is already installed.':$('force').checked?'Connected. You will be asked to confirm before the forced flash starts.':
+        device.resume?'Connected in update mode. You can continue writing this firmware.':'Connected. Ready to install.');
+    }catch(error){
+      showDiagnostics(attemptUpdater?.diagnostics);fail(error.message);say('Not connected.');
+      if(error.identity){$('identity').textContent='Device: '+error.identity;$('identity').hidden=false;}
+    }finally{await endConnection(attempt);busy=false;enable();}
+  }
+  async function setForce(value,reconnect){
+    if(busy)return;
+    busy=true;clearConnection('Flash mode changed. Please connect again.');
+    $('force').checked=value;$('force-warning').hidden=!value;enable();
+    try{if(updater)await updater.disconnect();}catch(error){fail(error.message);busy=false;enable();return;}
+    busy=false;enable();
+    if(reconnect)await connectDevice();
+  }
+  async function chooseTarget(next){
+    if(busy||!next)return;
+    const reconnect=connected;busy=true;clearConnection('The target changed. Please check it and connect again.');enable();
+    try{if(updater)await updater.disconnect();pkg=next;$('ack').checked=false;$('force').checked=pkg.kind==='stock';$('force-warning').hidden=!$('force').checked;target();}
+    catch(error){fail(error.message);return;}
+    finally{busy=false;enable();}
+    if(reconnect)await connectDevice();
+  }
+  $('ack').addEventListener('change',enable);
+  $('force').addEventListener('change',()=>setForce($('force').checked,connected||!!(updater?.link&&!updater.link.lost)));
+  $('force-activate').addEventListener('click',()=>setForce(true,true));
+  $('connect').addEventListener('click',connectDevice);
+  $('to-stock').addEventListener('click',()=>chooseTarget(stockPkg));
+  $('to-ms1').addEventListener('click',()=>chooseTarget(ms1Pkg));
+  $('install').addEventListener('click',async()=>{
+    if(busy||!connected||migration||same||!$('ack').checked)return;
+    const force=$('force').checked,stock=pkg.kind==='stock';
+    if(stock&&!confirm('Restore the original V15 firmware and its 128 factory sounds?\n\nThe four sound banks are overwritten and your own programs may be erased. If the unit already runs V15, only the sounds are restored.\n\nDevice: '+updater.identity))return;
+    if(force&&!stock&&!confirm('Force flash this firmware?\n\nDevice: '+updater.identity+'\n\nWarning: this can lose data or leave the unit unable to start, and then needs special tools to recover. Continue only if the target is an FM-1 and you accept the risk.'))return;
+    busy=true;writing=true;enable();fail('');
+    let ok=false;
+    try{await updater.install({force});ok=true;}
+    catch(error){fail(error.message);say('The update did not finish. Keep this page, check the connection and try again.');}
+    finally{busy=false;writing=false;connected=false;enable();}
+    if(ok){finished=stock?'stock':'ms1';say(stock?'The original V15 firmware and its factory sounds are restored.':'Firmware installed. The unit restarts by itself.',100);$('identity').hidden=true;enable();}
+  });
+  window.addEventListener('beforeunload',event=>{if(writing){event.preventDefault();event.returnValue='';}});
+  (async()=>{
+    try{
+      if(!window.isSecureContext||!crypto.subtle)throw Error('Open this page over HTTPS (or from localhost).');
+      if(!MS1_PACKAGE)throw Error('This page has no firmware inside.');
+      say('Checking the firmware inside this page…');
+      const [prepared,stock]=await Promise.all([FM1Web.prepare(MS1_PACKAGE),MS1_PACKAGE.stock?FM1Web.prepare(MS1_PACKAGE.stock):undefined]);
+      pkg=ms1Pkg=prepared;stockPkg=stock;target();
+      if(!navigator.requestMIDIAccess)throw Error('This browser has no Web MIDI. Use Chrome or Edge on a computer.');
+      say('Firmware verified. Connect your FM-1 when ready.');
+    }catch(error){fail(error.message);say('The firmware could not be loaded.');}
+    finally{enable();}
+  })();
+  enable();
+})();
+</script>
+</body>
+</html>

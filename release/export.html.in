@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>/*MS1_NAME*/ patch export</title>
+<style>
+:root{--bg:#0b0f12;--fg:#e6eef2;--mut:#93a5ae;--card:#131a1f;--line:#26323a;--acc:#35e0ec;--accfg:#041114;--bad:#ff5d5d;--ok:#5be08a;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+main{max-width:900px;margin:0 auto;padding:30px max(20px,env(safe-area-inset-left)) 60px}
+a{color:var(--acc)}
+h1{font-size:clamp(28px,5vw,40px);line-height:1.1;margin:0 0 6px;letter-spacing:-.01em}h1 span{color:var(--acc)}
+p.sub{color:var(--mut);margin:0 0 22px}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin:0 0 14px}
+h2{font-size:1.05rem;margin:0 0 10px;color:var(--acc)}
+label{display:block;margin:6px 0 2px;color:var(--mut);font-size:.85rem}
+select,input[type=file],input[type=number]{font:inherit;color:var(--fg);background:#0e1519;border:1px solid var(--line);border-radius:8px;padding:7px 9px;max-width:100%}
+.row{display:flex;gap:12px;flex-wrap:wrap}.row>div{min-width:0;flex:1 1 220px}
+button{font:inherit;border:1px solid var(--line);background:#1b252c;color:var(--fg);border-radius:9px;padding:9px 16px;cursor:pointer}
+button.p{background:var(--acc);color:var(--accfg);border-color:var(--acc);font-weight:650}
+button:disabled{opacity:.4;cursor:not-allowed}
+progress{width:100%;height:12px;margin:10px 0 4px;accent-color:var(--acc)}
+#log{font:12px/1.5 ui-monospace,Consolas,monospace;color:var(--mut);max-height:140px;overflow:auto;white-space:pre-wrap;margin-top:8px}
+#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:2px 10px;max-height:380px;overflow:auto;font:13px ui-monospace,Consolas,monospace;margin-top:10px}
+#list button{all:unset;cursor:pointer;padding:2px 5px;border-radius:5px;white-space:pre;color:var(--fg)}
+#list button:hover{background:#1b252c;outline:1px solid var(--line)}
+.bad{color:var(--bad)}.ok{color:var(--ok)}
+#qr{background:#fff;padding:12px;border-radius:10px;display:inline-block;line-height:0}#qr svg{width:min(320px,80vw);height:auto;display:block}
+code,.mono{font-family:ui-monospace,Consolas,monospace}input[type=text]{font:12px ui-monospace,Consolas,monospace;color:var(--fg);background:#0e1519;border:1px solid var(--line);border-radius:8px;padding:7px 9px;width:100%}
+footer{margin-top:26px;color:var(--mut);font-size:14px}
+</style></head><body><main>
+<p><a href="./">&larr; Firmware installer</a> &middot; <a href="bank.html">Bank uploader</a></p>
+<h1><span>/*MS1_NAME*/</span> patch export</h1>
+<p class="sub">Turn the program you are playing into a <code>.syx</code> file (loads on a Korg MS2000 or another /*MS1_NAME*/), a QR code, or a share link. Nothing is uploaded: the patch lives inside the link itself.</p>
+
+<section id="impsec" hidden><h2>Shared patch</h2><p id="impinfo"></p>
+<p style="color:var(--mut);font-size:14px">To hear it, connect your unit below, then send it. &ldquo;Send to unit&rdquo; replaces the program you are editing (not stored). To keep it, store it in a slot.</p>
+<p><button class="p" id="isend" disabled>Send to unit</button> &nbsp; <label style="display:inline">Store in slot <input type="number" id="islot" min="1" max="128" value="1" style="width:5em"></label> <button id="istore" disabled>Send and store</button> <span id="istat"></span></p>
+<p style="color:var(--mut);font-size:13px">Storing <b>overwrites</b> that slot (1&ndash;64 = A01&ndash;D16, 65&ndash;128 = E01&ndash;H16).</p></section>
+
+<section><h2>1 · Connect the unit</h2>
+<div class="row"><div><label for="inp">MIDI in (from FM-1)</label><select id="inp"></select></div>
+<div><label for="outp">MIDI out (to FM-1)</label><select id="outp"></select></div></div>
+<p><button id="conn">Connect MIDI</button> <span id="mstat"></span></p></section>
+
+<section><h2>2 · Get a patch</h2>
+<p style="margin:0 0 8px;color:var(--mut);font-size:14px">Either read the program currently in the unit&rsquo;s edit buffer (including unsaved edits), or open a <code>.syx</code> file.</p>
+<p><button class="p" id="read" disabled>Read current program</button> <progress id="rp" value="0" max="127" style="width:160px;vertical-align:middle" hidden></progress> <span id="rstat"></span></p>
+<p><input type="file" id="file" accept=".syx,.bin"> <select id="which" hidden></select></p></section>
+
+<section id="outsec" hidden><h2>3 · Share it</h2>
+<p><b id="pname" class="mono"></b> <span id="pwarn" class="bad"></span></p>
+<p><button class="p" id="dl">Download .syx</button></p>
+<div id="qrbox"><div id="qr"></div>
+<p style="color:var(--mut);font-size:14px;margin:8px 0">Scan with a phone camera to open this page with the patch loaded. From there it can be downloaded as <code>.syx</code> or sent to an /*MS1_NAME*/.</p></div>
+<label for="link">Share link</label><input type="text" id="link" readonly> <p><button id="copy">Copy link</button> <span id="cstat"></span></p>
+<p id="lochost" class="bad" hidden>This page is running from localhost, so the link and QR only work on this computer. Open the published page to make a link you can share.</p></section>
+
+<footer>/*MS1_NAME*/ is an unofficial community firmware, not affiliated with M-VAVE or Korg. The QR code is generated in your browser (qrcode-generator by Kazuhiko Arase, MIT licence). &ldquo;QR Code&rdquo; is a registered trademark of DENSO WAVE INCORPORATED.</footer>
+</main>
+<script>
+/*MS1_QRLIB*/
+</script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const PROG=254;
+let cur=null, imported=null, access=null, input=null, output=null;
+
+function encode7(bytes){const o=[];for(let i=0;i<bytes.length;i+=7){const g=bytes.slice(i,i+7);let m=0;g.forEach((b,k)=>m|=(b>>7)<<k);o.push(m);g.forEach(b=>o.push(b&127));}return o}
+function decode7(s,pos,count){const o=new Uint8Array(count);for(let b=0;b<count;b++){const grp=Math.floor(b/7),w=b%7,p=pos+grp*8;o[b]=s[p+1+w]|(((s[p]>>w)&1)<<7);}return o}
+function parseBank(buf){
+  const d=new Uint8Array(buf);
+  if(d[0]!==0xF0||d[1]!==0x42||(d[2]&0xF0)!==0x30||d[3]!==0x58)throw Error('Not a Korg MS2000 SysEx file');
+  if(d[4]===0x4C){const out=[];for(let p=0;p<128;p++){const bytes=new Uint8Array(PROG);
+      for(let i=0;i<PROG;i++){const b=p*PROG+i,grp=Math.floor(b/7),w=b%7,pos=5+grp*8;
+        if(pos+1+w>=d.length-1)throw Error('File is shorter than a full 128-program bank');
+        bytes[i]=d[pos+1+w]|(((d[pos]>>w)&1)<<7);}out.push(bytes);}return out;}
+  if(d[4]===0x40){if(d.length<297)throw Error('File is too short');return [decode7(d,5,PROG)];}
+  throw Error('Unsupported MS2000 dump type 0x'+d[4].toString(16));}
+const pname=p=>String.fromCharCode(...p.slice(0,12).map(c=>c>=32&&c<127?c:32)).trimEnd();
+const frame=p=>new Uint8Array([0xF0,0x42,0x30,0x58,0x40,...encode7(p),0xF7]);
+function checksum(p){let s=0;for(let i=0;i<PROG;i++)s=(s+p[i]*(i+1))>>>0;return ((s&0x1FFFFF)|0x200000)>>>0}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+// base64url
+const b64u=u=>{let s='';for(const b of u)s+=String.fromCharCode(b);return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')};
+const unb64u=t=>{const s=atob(t.replace(/-/g,'+').replace(/_/g,'/')),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u};
+async function pipe(u,stream){const r=new Response(new Blob([u]).stream().pipeThrough(stream));return new Uint8Array(await r.arrayBuffer())}
+async function packProgram(p){
+  if(typeof CompressionStream==='function'){try{const z=await pipe(p,new CompressionStream('deflate-raw'));if(z.length<p.length)return 'z='+b64u(z)}catch(e){}}
+  return 'p='+b64u(p)}
+async function unpackProgram(h){
+  const m=/^#([zp])=([A-Za-z0-9_-]+)$/.exec(h);if(!m)return null;
+  let u;try{u=unb64u(m[2])}catch(e){throw Error('The link is damaged or incomplete.')}
+  if(m[1]==='z'){if(typeof DecompressionStream!=='function')throw Error('This browser cannot open compressed links. Try a current Chrome, Edge, Firefox or Safari.');try{u=await pipe(u,new DecompressionStream('deflate-raw'))}catch(e){throw Error('The link is damaged or incomplete (it may have been cut off when copied).')}}
+  if(u.length!==PROG)throw Error('The link does not contain a valid program');return u}
+
+// ---- result display ----
+async function show(p){
+  cur=p;$('outsec').hidden=false;$('pname').textContent=pname(p)||'(no name)';
+  $('pwarn').textContent=((p[16]>>4)&3)===3?'Vocoder program: the vocoder is not supported, so this will not sound right.':'';
+  const link=location.origin+location.pathname+'#'+await packProgram(p);
+  $('link').value=link;$('cstat').textContent='';
+  const lh=/^(localhost|127\.|\[::1\])/.test(location.hostname)||location.protocol==='file:';$('lochost').hidden=!lh;
+  try{const q=qrcode(0,'L');q.addData(link);q.make();$('qr').innerHTML=q.createSvgTag({cellSize:6,margin:2,scalable:true});$('qrbox').hidden=false}
+  catch(e){$('qrbox').hidden=true;$('cstat').textContent='QR code failed: '+e.message}}
+$('dl').onclick=()=>{if(!cur)return;const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([frame(cur)],{type:'application/octet-stream'}));
+  a.download=(pname(cur).replace(/[^A-Za-z0-9 _-]/g,'').trim().replace(/ +/g,'_')||'program')+'.syx';document.body.appendChild(a);a.click();a.remove()};
+$('copy').onclick=async()=>{const t=$('link');t.select();try{await navigator.clipboard.writeText(t.value);$('cstat').textContent='Copied'}catch(e){document.execCommand&&document.execCommand('copy');$('cstat').textContent='Copied (or press Ctrl+C)'}};
+$('link').onfocus=e=>e.target.select();
+
+// ---- file ----
+let fileProgs=null;
+$('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;
+  try{fileProgs=parseBank(await f.arrayBuffer());const w=$('which');
+    if(fileProgs.length>1){w.hidden=false;w.innerHTML='';fileProgs.forEach((p,i)=>{const o=document.createElement('option');o.value=i;
+      o.textContent=String.fromCharCode(65+(i>>4))+String((i&15)+1).padStart(2,'0')+' '+pname(p);w.appendChild(o)});}else w.hidden=true;
+    $('rstat').textContent='';await show(fileProgs[0]);
+  }catch(err){$('rstat').textContent=err.message;$('rstat').className='bad'}};
+$('which').onchange=()=>show(fileProgs[+$('which').value]);
+
+// ---- MIDI ----
+function fillPorts(){
+  for(const [sel,map] of [[$('inp'),access.inputs],[$('outp'),access.outputs]]){
+    const old=sel.value;sel.innerHTML='';for(const p of map.values()){const o=document.createElement('option');o.value=p.id;o.textContent=p.name+(p.manufacturer?' ('+p.manufacturer+')':'');sel.appendChild(o);}
+    const keep=[...sel.options].findIndex(o=>o.value===old);
+    if(keep>=0)sel.selectedIndex=keep;else{const pref=[...sel.options].findIndex(o=>/fm.?1|usb.?midi/i.test(o.textContent));if(pref>=0)sel.selectedIndex=pref;}}}
+function refresh(){const ok=!!(input&&output);$('read').disabled=!ok;$('isend').disabled=!(ok&&imported);$('istore').disabled=!(ok&&imported)}
+async function openPorts(){
+  input&&(input.onmidimessage=null);
+  input=access.inputs.get($('inp').value);output=access.outputs.get($('outp').value);
+  if(!input||!output)throw Error('No MIDI ports found. Connect the FM-1 and close other MIDI programs.');
+  await input.open();await output.open();input.onmidimessage=onMsg;
+  $('mstat').textContent='Connected: '+input.name;$('mstat').className='ok';}
+$('conn').onclick=async()=>{
+  try{if(!window.isSecureContext)throw Error('Open this page over HTTPS (or from http://localhost), not from a file.');
+    access=await navigator.requestMIDIAccess({sysex:true});access.onstatechange=()=>{fillPorts()};fillPorts();await openPorts();
+  }catch(err){$('mstat').textContent=err.message;$('mstat').className='bad';input=output=null}refresh()};
+for(const id of ['inp','outp'])$(id).onchange=async()=>{if(!access)return;try{await openPorts()}catch(e){$('mstat').textContent=e.message;$('mstat').className='bad';input=output=null}refresh()};
+
+let waiter=null;
+function onMsg(e){const d=e.data;
+  if((d.length===8||d.length===11)&&d[0]===0xF0&&d[1]===0x7D&&d[2]===0x4D&&d[3]===0x53&&d[4]===0x31&&waiter){const w=waiter;waiter=null;w(d)}}
+function cmd(c,a,timeout=2500){return new Promise((res,rej)=>{
+  const t=setTimeout(()=>{waiter=null;rej(Error('no reply'))},timeout);
+  waiter=d=>{clearTimeout(t);res(d)};output.send([0xF0,0x7D,0x4D,0x53,0x31,c,a,0xF7]);});}
+
+$('read').onclick=async()=>{
+  const st=$('rstat'),pr=$('rp');st.className='';st.textContent='';pr.hidden=false;pr.value=0;$('read').disabled=true;
+  try{const p=new Uint8Array(PROG);
+    for(let i=0;i<127;i++){let r=null;
+      for(let t=0;t<3&&!r;t++){try{r=await cmd(6,i,1500);if(r.length!==11||r[5]!==0x47||r[6]!==i)r=null}catch(e){r=null}}
+      if(!r)throw Error('The unit did not answer. Update to firmware that supports patch export, and keep USB connected.');
+      p[i*2]=r[7]|((r[9]&1)<<7);if(i*2+1<PROG)p[i*2+1]=r[8]|(((r[9]>>1)&1)<<7);pr.value=i+1}
+    const c=await cmd(6,127,1500);
+    if(c.length!==11||c[5]!==0x48||((c[7]|(c[8]<<7)|(c[9]<<14))|0x200000)!==checksum(p))throw Error('Checksum mismatch, please try again.');
+    await show(p);st.textContent='Read OK';st.className='ok';
+  }catch(err){st.textContent=err.message;st.className='bad'}
+  pr.hidden=true;refresh()};
+
+// ---- opened from a link ----
+async function sendImported(slot){
+  const s=$('istat');s.className='';s.textContent='Sending...';
+  try{output.send(frame(imported));await sleep(200);
+    if(slot>=0){const r=await cmd(1,slot,3000);if(r[5]!==0x41||r[6]!==slot)throw Error('The unit refused to store it');
+      const v=await cmd(5,slot,3000),sum=(v[7]|(v[8]<<7)|(v[9]<<14))|0x200000;if(v[5]!==0x45||sum!==checksum(imported))throw Error('Stored, but verification failed');}
+    s.textContent=slot>=0?'Stored and verified':'Sent';s.className='ok';
+  }catch(err){s.textContent=err.message;s.className='bad'}}
+$('isend').onclick=()=>sendImported(-1);
+$('istore').onclick=()=>{const n=Math.min(128,Math.max(1,+$('islot').value|0));sendImported(n-1)};
+(async()=>{
+  try{const p=await unpackProgram(location.hash);if(!p)return;
+    imported=p;$('impsec').hidden=false;$('impinfo').innerHTML='Patch <b class="mono"></b> opened from a link.';$('impinfo').querySelector('b').textContent=pname(p)||'(no name)';
+    await show(p);refresh();
+  }catch(err){$('impsec').hidden=false;$('impinfo').textContent=err.message;$('impinfo').className='bad'}})();
+</script></body></html>

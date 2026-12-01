@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>/*MS1_NAME*/ help and usage</title>
+<style>
+:root{--bg:#0b0f12;--panel:#131a1f;--line:#26323a;--text:#e6eef2;--dim:#93a5ae;--cyan:#35e0ec;--amber:#ffb23e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+main{max-width:900px;margin:0 auto;padding:30px max(20px,env(safe-area-inset-left)) 60px}
+a{color:var(--cyan)}
+h1{font-size:clamp(28px,5vw,40px);line-height:1.1;margin:10px 0 6px;letter-spacing:-.01em}h1 span{color:var(--cyan)}
+h2{font-size:22px;margin:38px 0 12px;color:var(--cyan)}
+h3{font-size:16px;margin:18px 0 6px}
+p.sub{color:var(--dim);margin:0 0 18px}
+nav{display:flex;flex-wrap:wrap;gap:6px 16px;margin:14px 0 0;font-size:14.5px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:0 0 12px}
+table{width:100%;border-collapse:collapse;font-size:14.5px}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dim);font-weight:600;font-size:13px;text-transform:uppercase;letter-spacing:.04em}
+td:first-child{white-space:nowrap;color:var(--text);font-weight:600}
+td{color:var(--dim)}
+code,kbd{background:#0e1519;border:1px solid var(--line);border-radius:5px;padding:0 6px;font-size:.92em;color:var(--text)}
+.note{border-left:3px solid var(--amber);padding:8px 14px;background:#17140c;color:var(--dim);border-radius:0 8px 8px 0;margin:12px 0}
+ol,ul{color:var(--dim);padding-left:22px}
+li{margin:3px 0}
+.tablewrap{overflow-x:auto}
+footer{margin-top:36px;padding-top:18px;border-top:1px solid var(--line);color:var(--dim);font-size:14px}
+</style>
+</head>
+<body>
+<main>
+<p><a href="./">&larr; Firmware installer</a> &middot; <a href="bank.html">Bank uploader</a> &middot; <a href="export.html">Patch export</a></p>
+<h1><span>/*MS1_NAME*/</span> help and usage</h1>
+<p class="sub">A quick guide to the controls, the display and the first steps. Names in capitals are the labels printed on the FM-1.</p>
+<nav><a href="#start">First steps</a><a href="#screen">The display</a><a href="#controls">Buttons and knobs</a><a href="#pages">Parameter pages</a><a href="#programs">Saving programs</a><a href="#seq">Arpeggiator and sequencer</a><a href="#midi">MIDI</a><a href="#tips">Notes</a></nav>
+
+<div class="note" style="border-left-color:var(--red)"><b>Loud sounds are possible.</b> With high resonance, certain cutoff settings can produce very loud peaks, especially on low-frequency or noisy sounds. Turn your volume down before experimenting with cutoff and resonance, and use caution with headphones to protect your hearing and your speakers.</div>
+
+<h2 id="start">First steps</h2>
+<div class="card"><ol>
+<li>Install the firmware with the <a href="./">installer page</a>. The firmware comes without factory sounds.</li>
+<li>Load sounds: open the <a href="bank.html">bank uploader</a> and load the 64 included presets into locations A01 to D16, or send a Korg MS2000 bank file (<code>.syx</code>) that you own.</li>
+<li>Choose a program with the <b>SELECT</b> knob (one program per click). The <b>PRESETS</b> knob jumps 16 programs at a time, which is one bank (A to H, 16 programs each).</li>
+<li>Play the keys. <b>OCT+</b> shifts the keyboard up and <b>OCT-</b> brings it back down.</li>
+<li>Turn <b>KNOB 1&ndash;4</b> to edit the four values shown on screen. Press <b>SAVE</b> twice to store the change (see Saving programs).</li>
+</ol></div>
+
+<h2 id="screen">The display</h2>
+<div class="card"><ul>
+<li><b>Top:</b> the program slot (for example A01) and mode (Single, Split or Layer), then the program name. A red <b>OVR</b> in the top-right corner appears if the processor was overloaded.</li>
+<li><b>Middle:</b> the four parameters of the current page. Most pages show four bars with values, which the four knobs control in order, left to right. Some pages show a live graph (filter response, envelope, LFO shape, EQ curve) with the four values around it.</li>
+<li><b>Bottom bar:</b> the current timbre (T1 or T2), the voice mode (Mono, Poly or Unison), <b>ARP</b> and <b>SEQ</b> (lit when switched on), the octave shift, and the name of the current page in the middle of the line above.</li>
+<li>A short message (for example PRESS SAVE AGAIN) appears briefly when something needs your attention.</li>
+</ul></div>
+
+<h2 id="controls">Buttons and knobs</h2>
+<div class="card tablewrap"><table>
+<tr><th>Control</th><th>Short press</th><th>Hold (about 0.5 s)</th></tr>
+<tr><td>SELECT knob</td><td>Next / previous program</td><td>&ndash;</td></tr>
+<tr><td>PRESETS knob</td><td>Jump 16 programs (one bank)</td><td>&ndash;</td></tr>
+<tr><td>ALGORITHM knob</td><td>Next / previous page within the current group</td><td>&ndash;</td></tr>
+<tr><td>KNOB 1&ndash;4</td><td>Change the four values on the page. Quick turns speed up: the faster you turn, the bigger the steps.</td><td>&ndash;</td></tr>
+<tr><td>EDIT</td><td>Step through the sound pages: Oscillator 1, Oscillator 2, Mixer/Porta, Filter, Key/Velocity, Amp</td><td>Virtual patches 1&ndash;4</td></tr>
+<tr><td>SEL</td><td>Switch between timbre 1 and timbre 2</td><td>Program mode, then voice pages</td></tr>
+<tr><td>ENV</td><td>Filter envelope, then amp envelope</td><td>&ndash;</td></tr>
+<tr><td>LFO</td><td>LFO 1, then LFO 2</td><td>&ndash;</td></tr>
+<tr><td>FX</td><td>Delay, then mod FX, then EQ</td><td>&ndash;</td></tr>
+<tr><td>ARP</td><td>Switch the arpeggiator on or off</td><td>Arpeggiator settings pages</td></tr>
+<tr><td>SEQ</td><td>Switch the motion sequencer on or off</td><td>Sequencer settings and step editor</td></tr>
+<tr><td>SAVE</td><td>Press once, then again within 2 seconds, to store the program</td><td>Name editor and program page (store to, delete, init)</td></tr>
+<tr><td>GLO</td><td>Global settings (MIDI channel, tune, transpose, clock), then system info</td><td>&ndash;</td></tr>
+<tr><td>HOME</td><td>Back to the filter page</td><td>&ndash;</td></tr>
+<tr><td>OCT- / OCT+</td><td>OCT+ shifts the keyboard up (up to four octaves), OCT- brings it back down</td><td>&ndash;</td></tr>
+<tr><td>PLAY/STOP</td><td>All notes off</td><td>&ndash;</td></tr>
+</table></div>
+<p class="sub">Holding a button for its second, third or fourth page works the same way: each further hold moves on to the next page in that group. The ALGORITHM knob stays inside the group you are in. For example, in the EDIT group it cycles through the six sound pages, and in the FX group through delay, mod FX and EQ.</p>
+
+<h2 id="pages">Parameter pages</h2>
+<div class="card tablewrap"><table>
+<tr><th>Page</th><th>The four knobs (left to right)</th></tr>
+<tr><td>Oscillator 1</td><td>Wave, Ctrl 1, Ctrl 2, DWGS (wave number)</td></tr>
+<tr><td>Oscillator 2</td><td>Wave, Mod, Semitone, Tune</td></tr>
+<tr><td>Mixer / Porta</td><td>Osc 1, Osc 2, Noise, Porta</td></tr>
+<tr><td>Filter</td><td>Cutoff, Res, EG Int, Type (24 dB LPF, 12 dB LPF, BPF, HPF); live response graph</td></tr>
+<tr><td>Key / Velocity</td><td>Filter key tracking, filter velocity, amp key tracking, amp velocity</td></tr>
+<tr><td>Amp</td><td>Level, Pan, Gate, Distort</td></tr>
+<tr><td>Filter EG / Amp EG</td><td>Attack, Decay, Sustain, Release; live envelope graph</td></tr>
+<tr><td>LFO 1 / LFO 2</td><td>Wave, Key Sync, BPM (tempo sync on or off), Freq (or the note value when synced)</td></tr>
+<tr><td>Delay</td><td>Type, Sync, Time, Depth</td></tr>
+<tr><td>Mod FX</td><td>Type (Chorus/Flanger, Ensemble, Phaser), Speed, Depth</td></tr>
+<tr><td>EQ</td><td>Hi Freq, Hi Gain, Lo Freq, Lo Gain; live curve</td></tr>
+<tr><td>Arpeggiator 1 / 2</td><td>Tempo, Type, Range, Gate / Resolution, Swing, Latch, Target</td></tr>
+<tr><td>Sequencer 1 / 2</td><td>Resolution, Last Step, Type, Key Sync / Loop, Lane 1, Lane 2, Lane 3 (the knob each lane moves)</td></tr>
+<tr><td>Program mode (hold SEL)</td><td>Mode (Single, Split, Layer), Voices (how the four voices are shared between the timbres: 1+3, 2+2, 3+1), Split At (the split key, shown as a note name)</td></tr>
+<tr><td>Voice 1 / 2 (hold SEL again)</td><td>Assign (Mono, Poly, Unison), Trigger, Priority, Unison Detune / Tune, Bend, Transpose, Vibrato</td></tr>
+<tr><td>Virtual patches (hold EDIT)</td><td>Source, Dest, Intensity for patches 1 to 4</td></tr>
+<tr><td>Global (GLO)</td><td>MIDI channel, Tune, Transpose, Clock (Internal, External or Auto)</td></tr>
+</table></div>
+
+<h2 id="programs">Saving programs</h2>
+<div class="card"><ul>
+<li><b>Quick save:</b> press <b>SAVE</b>, then press it again within two seconds. The program is stored in the slot it came from. The first press only shows PRESS SAVE AGAIN, so nothing is written by accident.</li>
+<li><b>Rename:</b> hold <b>SAVE</b>. KNOB 1 chooses the character position and KNOB 2 changes the character.</li>
+<li><b>Store to another slot, delete or initialise:</b> hold <b>SAVE</b>, then hold it again to move to the program page. KNOB 1 chooses the slot and KNOB 2 chooses Store To, Delete or Init. Then press <b>SAVE</b> briefly, and again within two seconds, to confirm.</li>
+<li>Programs are kept when the unit is switched off. There are 128 slots.</li>
+</ul></div>
+
+<h2 id="seq">Arpeggiator and sequencer</h2>
+<div class="card"><ul>
+<li>Press <b>ARP</b> to switch the arpeggiator on, then hold notes. Hold <b>ARP</b> for its settings, and either use the <b>ALGORITHM</b> knob or hold it again for the other page(s).</li>
+<li>Press <b>SEQ</b> to switch the three-lane, 16-step motion sequencer on. Hold <b>SEQ</b> for its settings, and either use the <b>ALGORITHM</b> knob or hold it again for the other page(s). The third page is the <b>step editor</b>.</li>
+<li>In the step editor, the &ldquo;white&rdquo; note keys select steps 1 to 16 and the selected step stays lit. <b>KNOB 1</b> sets the value of the step, <b>KNOB 2</b> picks the lane, <b>KNOB 3</b> switches smoothing on and off, and <b>KNOB 4</b> chooses which knob the lane moves.</li>
+<li>With the clock set to <b>External</b> or <b>Auto</b> in the global settings, the arpeggiator and the sequencer follow the incoming MIDI clock, and the sequencer stays locked to it.</li>
+</ul></div>
+
+<h2 id="midi">MIDI</h2>
+<div class="card"><ul>
+<li>Set the MIDI channel in the global settings (GLO). The unit responds to notes, program change, pitch bend and controller messages such as the mod wheel.</li>
+<li>Korg MS2000 program dumps (<code>.syx</code>) load over SysEx. Use the <a href="bank.html">bank uploader</a> for whole banks. To get a program <i>out</i> of the unit, use the <a href="export.html">patch export page</a>: it reads the program you are playing and gives you a <code>.syx</code> file (for an MS2000 or another FM-2000), a QR code and a share link. Scanning a QR code on a phone opens the page with the patch loaded.</li>
+<li>Master tune (&plusmn;50 cents) and transpose (&plusmn;12 semitones) are also in the global settings.</li>
+</ul></div>
+
+<h2 id="tips">Notes</h2>
+<div class="note">Vocoder programs from the MS2000 are not supported. DWGS waves are approximations generated by the firmware; they do not come from Korg's ROM and do not sound identical to the original.</div>
+<div class="note">Hold times are about half a second. If a page opens when you only wanted to switch something on or off, release the button a little sooner.</div>
+<footer>/*MS1_NAME*/ is an unofficial community firmware, not affiliated with M-VAVE or Korg. Installing is at your own risk. M-VAVE&rsquo;s own updater can always take the unit back to the original firmware.</footer>
+</main>
+</body>
+</html>
