@@ -74,7 +74,8 @@ footer{margin-top:36px;padding-top:18px;border-top:1px solid var(--line);color:v
 <tr><td>GLO</td><td>Global settings (MIDI channel, tune, transpose, clock), then system info</td><td>&ndash;</td></tr>
 <tr><td>HOME</td><td>Back to the filter page</td><td>&ndash;</td></tr>
 <tr><td>OCT- / OCT+</td><td>OCT+ shifts the keyboard up (up to four octaves), OCT- brings it back down</td><td>&ndash;</td></tr>
-<tr><td>PLAY/STOP</td><td>All notes off</td><td>&ndash;</td></tr>
+<tr><td>PLAY/STOP</td><td>Starts or stops the pattern</td><td>All notes off</td></tr>
+<tr><td>REC</td><td>Pattern page</td><td>&ndash;</td></tr>
 </table></div>
 <p class="sub">Holding a button for its second, third or fourth page works the same way: each further hold moves on to the next page in that group. The ALGORITHM knob stays inside the group you are in. For example, in the EDIT group it cycles through the six sound pages, and in the FX group through delay, mod FX and EQ.</p>
 
@@ -94,6 +95,7 @@ footer{margin-top:36px;padding-top:18px;border-top:1px solid var(--line);color:v
 <tr><td>EQ</td><td>Hi Freq, Hi Gain, Lo Freq, Lo Gain; live curve</td></tr>
 <tr><td>Arpeggiator 1 / 2</td><td>Tempo, Type, Range, Gate / Resolution, Swing, Latch, Target</td></tr>
 <tr><td>Sequencer 1 / 2</td><td>Resolution, Last Step, Type, Key Sync / Loop, Lane 1, Lane 2, Lane 3 (the knob each lane moves)</td></tr>
+<tr><td>Pattern (REC)</td><td>Note (of the selected step), Length (of that note, in steps), Steps (pattern length), Tempo</td></tr>
 <tr><td>Program mode (hold SEL)</td><td>Mode (Single, Split, Layer), Voices (how the four voices are shared between the timbres: 1+3, 2+2, 3+1), Split At (the split key, shown as a note name)</td></tr>
 <tr><td>Voice 1 / 2 (hold SEL again)</td><td>Assign (Mono, Poly, Unison), Trigger, Priority, Unison Detune / Tune, Bend, Transpose, Vibrato</td></tr>
 <tr><td>Virtual patches (hold EDIT)</td><td>Source, Dest, Intensity for patches 1 to 4</td></tr>
@@ -103,7 +105,7 @@ footer{margin-top:36px;padding-top:18px;border-top:1px solid var(--line);color:v
 <h2 id="programs">Saving programs</h2>
 <div class="card"><ul>
 <li><b>Quick save:</b> press <b>SAVE</b>, then press it again within two seconds. The program is stored in the slot it came from. The first press only shows PRESS SAVE AGAIN, so nothing is written by accident.</li>
-<li><b>Rename:</b> hold <b>SAVE</b>. KNOB 1 chooses the character position and KNOB 2 changes the character.</li>
+<li><b>Rename:</b> hold <b>SAVE</b>. KNOB 1 chooses the character position and KNOB 2 changes the character. KNOB 3 jumps to the last character (turn right) or the first (turn left). <b>OCT-</b> clears the whole name and <b>OCT+</b> is a backspace (it deletes the character under the cursor and moves back one).</li>
 <li><b>Store to another slot, delete or initialise:</b> hold <b>SAVE</b>, then hold it again to move to the program page. KNOB 1 chooses the slot and KNOB 2 chooses Store To, Delete or Init. Then press <b>SAVE</b> briefly, and again within two seconds, to confirm.</li>
 <li>Programs are kept when the unit is switched off. There are 128 slots.</li>
 </ul></div>
@@ -112,6 +114,7 @@ footer{margin-top:36px;padding-top:18px;border-top:1px solid var(--line);color:v
 <div class="card"><ul>
 <li>Press <b>ARP</b> to switch the arpeggiator on, then hold notes. Hold <b>ARP</b> for its settings, and either use the <b>ALGORITHM</b> knob or hold it again for the other page(s).</li>
 <li>Press <b>SEQ</b> to switch the three-lane, 16-step motion sequencer on. Hold <b>SEQ</b> for its settings, and either use the <b>ALGORITHM</b> knob or hold it again for the other page(s). The third page is the <b>step editor</b>.</li>
+<li><b>Pattern player</b>, for trying out a sound without holding keys: press <b>REC</b> to open the Pattern page, which shows a 16-step note roll (two octaves; it scrolls by an octave when the note you are editing leaves the view). The <b>ALGORITHM</b> knob moves the cursor. Keys only play notes, unless record mode is on. <b>Hold REC</b> (half a second) to switch record mode on or off: <b>PAT</b> turns red while it is on, pressing a key puts its note into the cursor step and moves on, <b>OCT-</b> deletes the note on the cursor step and moves to the next step (so repeated clicks clear a run of steps), and <b>OCT+</b> adds a note there (the pitch you used last) if the step is empty and moves to the next step (a step that already has a note keeps it). Outside record mode OCT-/OCT+ change the keyboard octave as usual. Record mode ends when you leave the page. KNOB 1 also changes the note (turn down past the lowest note for a rest). KNOB 2 sets the length of the note under the cursor in steps (a note lasts until its length, the next note or the end of the pattern, so a long note shows as a longer bar; on a rest it shows &ldquo;--&rdquo;), KNOB 3 the pattern length and KNOB 4 the tempo. Press <b>PLAY/STOP</b> to start or stop the pattern (<b>PAT</b> lights green while it runs); it keeps playing while you edit other pages or change programs, and it plays through the arpeggiator if that is on. Holding PLAY/STOP switches all playing notes off. The pattern is not stored with programs and starts again from a built-in example after power-up.</li>
 <li>In the step editor, the &ldquo;white&rdquo; note keys select steps 1 to 16 and the selected step stays lit. <b>KNOB 1</b> sets the value of the step, <b>KNOB 2</b> picks the lane, <b>KNOB 3</b> switches smoothing on and off, and <b>KNOB 4</b> chooses which knob the lane moves.</li>
 <li>With the clock set to <b>External</b> or <b>Auto</b> in the global settings, the arpeggiator and the sequencer follow the incoming MIDI clock, and the sequencer stays locked to it.</li>
 </ul></div>

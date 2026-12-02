@@ -7,6 +7,7 @@
 #include "ms1_app.h"
 #include "ms1_synth.h"
 #include "ms1_store.h"
+#include "ms1_pat.h"
 
 /* ---- fake SDK ---- */
 static uint8_t flash[536576]; static uint32_t now_ms; static int flash_erases, flash_writes;
@@ -55,16 +56,17 @@ int main(int argc, char **argv) {
     double r1 = render_rms(40); CHECK(r1 > 0.005, "INIT patch should sound (rms %.4f)", r1);
     send_note(0, 60); tick(5); render_rms(400);
 
-    /* program edit through the encoder: cutoff page A, encoder 2 */
+    /* program edit through the encoder: FILTER page, KNOB 1 (encoders[2]) = cutoff */
     uint8_t before = ms1_app_program()[38 + 20];
-    ctl.encoders[1] = 1; tick(3);
+    tick(100);   /* a slow click: no acceleration */
+    ctl.encoders[2] = 1; tick(1); ctl.encoders[2] = 0; tick(2);
     CHECK(ms1_app_program()[38 + 20] == before + 1, "cutoff edit %d -> %d", before, ms1_app_program()[38 + 20]);
     CHECK(ms1_app_modified(), "modified flag");
 
-    /* store: first press arms, second press saves */
-    ctl.buttons = 1u << 2; tick(1); ctl.buttons = 0; tick(1);
+    /* store: SAVE short press arms, second press saves */
+    ctl.buttons = 1u << 9; tick(1); ctl.buttons = 0; tick(1);
     CHECK(flash_writes == 0, "no write after arming");
-    ctl.buttons = 1u << 2; tick(1); ctl.buttons = 0; tick(300);       /* 400 ms idle flush */
+    ctl.buttons = 1u << 9; tick(1); ctl.buttons = 0; tick(300);       /* 400 ms idle flush */
     CHECK(flash_writes == 1 && flash_erases == 1, "flush after idle (writes %d erases %d)", flash_writes, flash_erases);
     ms1_app_select(5); tick(3); ms1_app_select(0); tick(3);
     CHECK(ms1_app_program()[38 + 20] == before + 1, "stored cutoff survives reload");
@@ -108,6 +110,108 @@ int main(int argc, char **argv) {
     FILE *f = fopen("/tmp/ms1_screen.ppm", "wb"); fprintf(f, "P6\n240 240\n255\n");
     for (int y = 0; y < 240; ++y) for (int x = 0; x < 240; ++x) { uint16_t p = screen[y][x]; fputc(((p >> 11) & 31) * 255 / 31, f); fputc(((p >> 5) & 63) * 255 / 63, f); fputc((p & 31) * 255 / 31, f); }
     fclose(f);
+    /* a knob with no parameter behind it (KNOB 4 on the three-parameter MOD FX page) must not change the program */
+    {
+        uint8_t before[254]; ctl.buttons = 1u << 2; tick(3); ctl.buttons = 0; tick(3); ctl.buttons = 1u << 2; tick(3); ctl.buttons = 0; tick(3);   /* FX, FX: MOD FX */
+        memcpy(before, ms1_app_program(), 254);
+        for (int i = 0; i < 5; ++i) { ctl.encoders[5] = 1; tick(1); ctl.encoders[5] = -1; tick(1); }
+        CHECK(memcmp(before, ms1_app_program(), 254) == 0, "KNOB 4 on a three-parameter page changed the program");
+        ctl.encoders[4] = 1; tick(1); CHECK(memcmp(before, ms1_app_program(), 254) != 0, "KNOB 3 on MOD FX should still edit");
+    }
+    /* name editor: OCT- clears the whole name, OCT+ from the cursor to the end, KNOB 3 jumps to the last / first character */
+    {
+        const uint8_t *pg = ms1_app_program(); const char *abc = "ABCDEFGHIJKL";
+        ctl.buttons = 1u << 9; tick(300); ctl.buttons = 0; tick(3);                 /* hold SAVE: program pages (name editor first) */
+        for (int i = 0; i < 12; ++i) ms1_app_edit(i, (uint8_t)abc[i]);
+        ctl.buttons = 1u << 0; tick(3); ctl.buttons = 0; tick(3);
+        { int allsp = 1; for (int i = 0; i < 12; ++i) allsp &= pg[i] == ' '; CHECK(allsp, "OCT- clears the name"); }
+        for (int i = 0; i < 12; ++i) ms1_app_edit(i, (uint8_t)abc[i]);
+        for (int i = 0; i < 3; ++i) { ctl.encoders[2] = 1; tick(1); }               /* cursor to the 4th character */
+        ctl.buttons = 1u << 1; tick(3); ctl.buttons = 0; tick(3);                 /* OCT+ = backspace: clears the character under the cursor (4th) and moves back */
+        CHECK(pg[3] == ' ' && pg[2] == 'C' && pg[4] == 'E' && pg[11] == 'L', "OCT+ deletes the current character (%.12s)", pg);
+        ctl.buttons = 1u << 1; tick(3); ctl.buttons = 0; tick(3);                 /* again: the 3rd, cursor to the 2nd */
+        CHECK(pg[2] == ' ' && pg[1] == 'B' && pg[0] == 'A', "OCT+ again moves back (%.12s)", pg);
+        for (int i = 0; i < 12; ++i) ms1_app_edit(i, (uint8_t)abc[i]);
+        ctl.encoders[4] = 1; tick(1); ctl.buttons = 1u << 1; tick(3); ctl.buttons = 0; tick(3);   /* KNOB 3 right: last character */
+        CHECK(pg[10] == 'K' && pg[11] == ' ', "KNOB 3 jumps to the last character (%.12s)", pg);
+        ctl.encoders[4] = -1; tick(1); ctl.buttons = 1u << 1; tick(3); ctl.buttons = 0; tick(3);  /* KNOB 3 left: first character */
+        CHECK(pg[0] == ' ' && pg[1] == 'B', "KNOB 3 jumps to the first character (%.12s)", pg);
+        ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(3);                   /* HOME */
+    }
+    /* pattern engine: note lengths */
+    {
+        static struct ms1_pat P; static uint32_t ev[16][3]; static int nev; static uint32_t clk;
+        void rec(unsigned n, unsigned v) { if (nev < 16) { ev[nev][0] = clk; ev[nev][1] = n; ev[nev][2] = v; ++nev; } }
+        ms1_pat_init(&P); for (int i = 0; i < 16; ++i) { P.note[i] = 0; P.len[i] = 1; }
+        P.steps = 8; P.note[0] = 60; P.len[0] = 3; P.note[4] = 62; P.len[4] = 9;   /* length 3 from step 0; step 4 asks for more than fits */
+        CHECK(ms1_pat_len(&P, 0) == 3 && ms1_pat_len(&P, 4) == 4, "pattern lengths (%u %u)", ms1_pat_len(&P, 0), ms1_pat_len(&P, 4));
+        P.note[2] = 64; CHECK(ms1_pat_len(&P, 0) == 2, "a following note limits the length (%u)", ms1_pat_len(&P, 0)); P.note[2] = 0;
+        ms1_pat_start(&P, 0);
+        for (clk = 0; clk < 1100; ++clk) ms1_pat_tick(&P, clk, rec);
+        CHECK(nev >= 5, "events %d", nev);
+        CHECK(ev[0][1] == 60 && ev[0][2] == 100 && ev[0][0] <= 2, "note 1 on at %u", ev[0][0]);
+        CHECK(ev[1][1] == 60 && ev[1][2] == 0 && ev[1][0] >= 322 && ev[1][0] <= 328, "note 1 off after 2 steps + gate (%u)", ev[1][0]);
+        CHECK(ev[2][1] == 62 && ev[2][2] == 100 && ev[2][0] >= 498 && ev[2][0] <= 502, "note 2 on at step 4 (%u)", ev[2][0]);
+        CHECK(ev[3][1] == 62 && ev[3][2] == 0 && ev[3][0] >= 948 && ev[3][0] <= 953, "note 2 (length 4) off after 3 steps + gate (%u)", ev[3][0]);
+        CHECK(ev[4][1] == 60 && ev[4][2] == 100 && ev[4][0] >= 998 && ev[4][0] <= 1002, "pattern loops after 8 steps (%u)", ev[4][0]);
+    }
+    /* pattern player: REC opens the page, keys enter notes, knobs edit, holding PLAY/STOP starts and stops it, a short press silences it */
+    {
+        struct ms1_pat *pt = ms1_app_pat();
+        CHECK(pt->steps == 16 && pt->tempo == 120 && !pt->run && pt->note[0] == 48, "pattern defaults");
+        ctl.buttons = 1u << 13; tick(3); ctl.buttons = 0; tick(3);                 /* REC */
+        ctl.encoders[5] = 1; tick(1); CHECK(pt->tempo == 121, "tempo knob (%u)", pt->tempo);
+        ctl.encoders[5] = -1; tick(1);
+        ctl.encoders[4] = -1; tick(1); CHECK(pt->steps == 15, "steps knob (%u)", pt->steps); ctl.encoders[4] = 1; tick(1);
+        for (int i = 0; i < 5; ++i) { ctl.encoders[1] = 1; tick(1); }               /* cursor to step 5 (a note, with a rest after it) */
+        ctl.encoders[3] = 1; tick(1); CHECK(pt->len[5] == 2, "length knob lengthens the note (%u)", pt->len[5]);
+        ctl.encoders[3] = 1; tick(1); CHECK(pt->len[5] == 2 && ms1_pat_len(pt, 5) == 2, "length stops at the next note (%u)", pt->len[5]);
+        ctl.encoders[3] = -1; tick(1); CHECK(pt->len[5] == 1, "length knob shortens (%u)", pt->len[5]);
+        ctl.encoders[1] = 1; tick(1); ctl.encoders[3] = 1; tick(1); CHECK(pt->note[6] == 0 && pt->len[6] == 1, "length knob does nothing on a rest");
+        for (int i = 0; i < 6; ++i) { ctl.encoders[1] = -1; tick(1); }              /* back to step 0 */
+        ctl.encoders[1] = 1; tick(1);                                              /* ALGORITHM: cursor 0 -> 1 */
+        { const uint8_t n1 = pt->note[1];
+          ctl.keys = 1u << 7; tick(3); ctl.keys = 0; tick(3);                      /* a key without REC held only plays */
+          CHECK(pt->note[1] == n1, "keys do not enter notes outside record mode (%u)", pt->note[1]); }
+        ctl.buttons = 1u << 13; tick(300); ctl.buttons = 0; tick(3);                /* hold REC: record mode on (it stays on after the release) */
+        ctl.keys = 1u << 7; tick(3); ctl.keys = 0; tick(3);                        /* key 7 = note 60 into step 1, cursor to step 2 */
+        CHECK(pt->note[1] == 60 && pt->note[2] == 55, "key entry in record mode (%u %u)", pt->note[1], pt->note[2]);
+        ctl.encoders[1] = -1; tick(1); ctl.buttons = 1u; tick(3); ctl.buttons = 0; tick(3);   /* back to step 1, OCT-: delete the note and move to step 2 */
+        CHECK(pt->note[1] == 0 && pt->len[1] == 1, "OCT- deletes in record mode (%u)", pt->note[1]);
+        { const uint8_t n2 = pt->note[2]; ctl.buttons = 1u; tick(3); ctl.buttons = 0; tick(3); CHECK(pt->note[2] == 0 && n2 != 0, "OCT- moved to the next step and deleted its note"); pt->note[2] = n2; }
+        ctl.encoders[1] = -1; tick(1); ctl.encoders[1] = -1; tick(1);              /* back to step 1 (the cursor was on step 3) */
+        ctl.buttons = 2u; tick(3); ctl.buttons = 0; tick(3);                       /* OCT+: adds a note (the last pitch entered, 60) and moves to step 2 */
+        CHECK(pt->note[1] == 60 && pt->len[1] == 1, "OCT+ adds a note in record mode (%u)", pt->note[1]);
+        { const uint8_t n2 = pt->note[2]; ctl.buttons = 2u; tick(3); ctl.buttons = 0; tick(3); CHECK(pt->note[2] == n2, "OCT+ leaves an existing note alone and moves on"); }
+        { const uint8_t n3 = pt->note[3]; pt->note[3] = 0; ctl.buttons = 2u; tick(3); ctl.buttons = 0; tick(3); CHECK(pt->note[3] == 60, "OCT+ on the next step adds a note again (cursor moved on)"); pt->note[3] = n3; }
+        ctl.encoders[1] = -1; tick(1); ctl.encoders[1] = -1; tick(1);              /* cursor from step 4 back to step 2 */
+        ctl.buttons = 1u << 13; tick(300); ctl.buttons = 0; tick(3);                /* hold REC again: record mode off */
+        { const uint8_t n2 = pt->note[2]; ctl.keys = 1u << 9; tick(3); ctl.keys = 0; tick(3); CHECK(pt->note[2] == n2, "keys do not enter notes after record mode is switched off"); }
+        { const uint8_t n1 = pt->note[1]; ctl.encoders[1] = -1; tick(1); ctl.buttons = 1u; tick(3); ctl.buttons = 0; tick(3); CHECK(pt->note[1] == n1, "OCT- does not delete outside record mode"); ctl.encoders[1] = 1; tick(1); ctl.buttons = 2u; tick(3); ctl.buttons = 0; tick(3); }
+        ctl.encoders[1] = -1; tick(1); ctl.encoders[1] = -1; tick(1);               /* back to step 0 */
+        ctl.encoders[2] = -1; tick(1); CHECK(pt->note[0] == 47, "note knob (%u)", pt->note[0]);
+        ctl.encoders[2] = 1; tick(1);
+        ctl.buttons = 1u << 12; tick(3); ctl.buttons = 0; tick(3); CHECK(pt->run, "short press PLAY/STOP starts the pattern");
+        { int seen[16] = {0}, changes = 0, last = -2; uint32_t t0 = now_ms;
+          while (now_ms - t0 < 2100) { tick(1); if (pt->play != last) { last = pt->play; ++changes; if (last >= 0) seen[last] = 1; } }
+          CHECK(changes >= 16 && changes <= 18, "about 16 steps in 2 s at 120 BPM (%d)", changes);
+          int all = 1; for (int i = 0; i < 16; ++i) all &= seen[i]; CHECK(all, "every step played"); }
+        { double rms = 0; for (int i = 0; i < 20; ++i) { tick(10); rms += render_rms(1); } CHECK(rms > 0, "pattern makes sound"); }
+        { int wait = 0; while (!pt->sounding && wait++ < 400) tick(1); CHECK(pt->sounding, "a note is sounding");
+          ctl.buttons = 1u << 12; tick(300); CHECK(!pt->sounding && pt->run, "hold PLAY/STOP silences the notes (the pattern keeps its run state)"); ctl.buttons = 0; tick(3);
+          CHECK(pt->run, "release after a hold does not toggle the pattern"); }
+        ctl.buttons = 1u << 12; tick(3); ctl.buttons = 0; tick(3); CHECK(!pt->run && !pt->sounding, "short press stops it");
+        ctl.buttons = 1u << 12; tick(3); ctl.buttons = 0; tick(3); CHECK(pt->run, "short press starts it again");
+        ctl.buttons = 1u << 12; tick(3); ctl.buttons = 0; tick(3); CHECK(!pt->run, "short press stops it again");
+
+        for (int i = 0; i < 30; ++i) { ctl.encoders[2] = 1; tick(1); }   /* raise step 0 by 30 semitones: the roll scrolls up to follow it */
+        CHECK(pt->note[0] == 78, "note knob up 30 (%u)", pt->note[0]);
+        pt->note[1] = 0; pt->len[0] = 2; pt->note[9] = 0; pt->note[10] = 0; pt->len[8] = 3; pt->len[11] = 1;   /* a few longer notes for the screenshot */
+        ctl.buttons = 1u << 13; tick(3); ctl.buttons = 0; tick(40);
+        FILE *g = fopen("/tmp/ms1_pat.ppm", "wb"); fprintf(g, "P6\n240 240\n255\n");
+        for (int y = 0; y < 240; ++y) for (int x = 0; x < 240; ++x) { uint16_t p = screen[y][x]; fputc(((p >> 11) & 31) * 255 / 31, g); fputc(((p >> 5) & 63) * 255 / 63, g); fputc((p & 31) * 255 / 31, g); }
+        fclose(g);
+    }
     printf(fails ? "FAILED (%d)\n" : "all app tests passed\n", fails);
     return fails != 0;
 }

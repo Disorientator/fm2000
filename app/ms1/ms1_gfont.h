@@ -4,6 +4,8 @@
 #include <stdint.h>
 struct gglyph { uint8_t adv, w, h; int8_t ox, oy; uint16_t off; };   /* off = index of the first pixel; ox/oy: bitmap origin relative to the pen position / baseline */
 struct gfont { const struct gglyph *g; const uint8_t *bits; uint8_t height, ascent, bpp; };
+extern const struct gfont gfont_small, gfont_large;
+#ifdef MS1_GFONT_DEFINE   /* defined by exactly one .c file (ms1_gfx.c): the font data must exist once, not once per file that draws text */
 static const struct gglyph gg_small[95] = {
   {3,0,0,0,0,0},
   {3,3,9,0,-9,0},
@@ -156,7 +158,7 @@ static const uint8_t gb_small[1265] = {
   7,172,3,244,1,240,0,248,2,93,7,14,139,130,227,176,116,28,92,3,170,64,31,192,
   3,160,64,30,144,1,248,15,181,128,3,29,176,128,87,248,15,
 };
-static const struct gfont gfont_small = { gg_small, gb_small, 16, 12, 2 };
+const struct gfont gfont_small = { gg_small, gb_small, 16, 12, 2 };
 static const struct gglyph gg_large[95] = {
   {4,0,0,0,0,0},
   {4,4,13,0,-13,0},
@@ -367,5 +369,6 @@ static const uint8_t gb_large[2657] = {
   192,243,0,184,11,64,127,0,240,3,0,45,0,244,1,240,7,0,27,0,244,255,166,250,
   2,248,0,125,0,47,128,15,208,7,240,1,248,170,249,255,2,
 };
-static const struct gfont gfont_large = { gg_large, gb_large, 22, 17, 2 };
+const struct gfont gfont_large = { gg_large, gb_large, 22, 17, 2 };
+#endif   /* MS1_GFONT_DEFINE */
 #endif

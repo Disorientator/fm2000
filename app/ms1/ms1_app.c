@@ -4,6 +4,7 @@
 #include "ms1_synth.h"
 #include "ms1_store.h"
 #include "ms1_arp.h"
+#include "ms1_pat.h"
 #include "fm1.h"
 #include "fm1_engine_control.h"
 #include <string.h>
@@ -17,6 +18,10 @@ static void key(unsigned n, unsigned v) {
     if ((ms1_features(&synth) & MS1_FEAT_ARP) && ms1_arp_key(&synth, &arp, (uint8_t)n, (uint8_t)v, v != 0)) return;
     if (v) ms1_note_on(&synth, (uint8_t)n, (uint8_t)v); else ms1_note_off(&synth, (uint8_t)n);
 }
+static struct ms1_pat pat;
+static void pat_note(unsigned n, unsigned v) { key(n, v); }   /* the pattern plays through the key path (arpeggiator, split / layer) like the panel keys */
+struct ms1_pat *ms1_app_pat(void) { return &pat; }
+void ms1_app_pat_toggle(uint32_t now) { if (pat.run) ms1_pat_stop(&pat, pat_note); else ms1_pat_start(&pat, now); }
 static volatile uint8_t ready;
 #define WARM_HOLD 140U   /* blocks of silence after start-up (about 0.4 s) */
 #define WARM_RAMP 35U    /* blocks of fade-in (about 0.1 s) */
@@ -124,7 +129,8 @@ void ms1_app_set_globals(const struct ms1_globals *g) { glob = *g; apply_globals
 unsigned ms1_app_modified(void) { return modified; }
 void ms1_app_edit(unsigned off, uint8_t v) { if (off < MS1_PROG_BYTES) { ms1_edit_byte(&synth, off, v); modified = 1; } }
 void ms1_app_note(unsigned n, unsigned v) { key(n, v); }
-void ms1_app_all_off(void) { ms1_arp_reset(&synth, &arp); ms1_all_notes_off(&synth); }
+void ms1_app_all_off(void) { pat.sounding = 0; ms1_arp_reset(&synth, &arp); ms1_all_notes_off(&synth); }   /* the pattern (if running) simply plays on with its next step */
+void ms1_app_pat_stop(void) { ms1_pat_stop(&pat, pat_note); }
 
 /* ---- MIDI input (routing task -> control task ring) ------------------------------------ */
 enum { RING = 64 };
@@ -241,7 +247,7 @@ static void handle_sysex(uint32_t now) {
 
 /* ---- control task --------------------------------------------------------------------- */
 void ms1_app_init(void) {
-    ms1_init(&synth, RATE); ms1_arp_init(&arp);
+    ms1_init(&synth, RATE); ms1_arp_init(&arp); ms1_pat_init(&pat);
     (void)ms1_globals_load(&glob); apply_globals();
     ms1_fx_attach(&synth.fx, malloc(MS1_FX_BYTES), MS1_FX_BYTES);   /* delay memory from the heap, not from the linked image; NULL leaves the effects off */
     ready = 1;
@@ -274,6 +280,7 @@ void ms1_app_poll(uint32_t now) {
     if (pc_pending >= 0) { int s = pc_pending; pc_pending = -1; ms1_app_select((unsigned)s); }
     if (want_valid && ms1_stage_program(&synth, want) == 0) want_valid = 0;
     ms1_control_tick(&synth);
+    ms1_pat_tick(&pat, now, pat_note);
     if (ms1_features(&synth) & MS1_FEAT_ARP) ms1_arp_tick(&synth, &arp, now);
     ms1_store_poll(now, 0);
 }

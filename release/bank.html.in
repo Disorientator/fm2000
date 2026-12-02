@@ -103,6 +103,7 @@ function fillPorts(){
 $('conn').onclick=async()=>{
   try{
     if(!window.isSecureContext)throw Error('Open this page over HTTPS (or from http://localhost), not from a file.');
+    if(typeof navigator.requestMIDIAccess!=='function')throw Error('This browser has no Web MIDI. Open this page in Chrome or Edge (not inside a camera, QR or app viewer), and not Firefox or Safari.');
     access=await navigator.requestMIDIAccess({sysex:true});access.onstatechange=()=>{fillPorts();};
     fillPorts();
     input=access.inputs.get($('inp').value);output=access.outputs.get($('outp').value);

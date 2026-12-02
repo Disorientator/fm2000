@@ -9,12 +9,12 @@ struct knobview { const char *label; float v;      /* 0..1 position */
 struct vrow { const char *label; char val[14]; uint16_t col; };   /* a list row: label left, value right (col 0 = cyan) */
 struct view {
   char slot[8], mode[10], name[13], timbre[3], filter[8], voice[8], oct[8], title[24], notice[24];
-  int arp_on, seq_on, ovr, modified;
+  int arp_on, seq_on, pat_on, ovr, modified;
   struct knobview k[4];
   int graph, ftype, fcut, fres, fegi, gp[4];      /* graph kind: 1 filter (ftype, fcut, fres, fegi), 2 envelope (gp = A D S R), 3 LFO (gp = wave, freq, lfo no), 4 EQ (gp = hi freq idx 0..29, hi gain -63..63, lo freq idx, lo gain) */
-  int kind;                                         /* 0 parameter / graph page, else a custom screen: 1 list, 2 step editor, 3 name editor */
+  int kind;                                         /* 0 parameter / graph page, else a custom screen: 1 list, 2 step editor, 3 name editor, 4 pattern roll (sv = row 0..23 from the bottom, -1 rest, -2 beyond the pattern length; sstep = cursor, splay = step playing) */
   struct vrow rows[7]; int nrows, sel;               /* kind 1: list rows; kind 3: rows 0 and 1 under the name, sel = highlighted character */
-  int8_t sv[16]; int sstep, splay;                   /* kind 2: step values -63..63, selected step, step playing now (-1 none) */
+  int8_t sv[16]; uint8_t plen[16]; int sstep, splay;                   /* kind 2: step values -63..63, selected step, step playing now (-1 none) */
   char hint[28], edname[13];                         /* kind 1/3: small grey line under the rows; kind 3: the program name */
   int variant;                                      /* mock-up variants for the number position */
 };

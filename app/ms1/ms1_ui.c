@@ -5,6 +5,7 @@
  *   SAVE store (press twice)  OCT-/OCT+  PLAY/STOP all notes off   ARP / SEQ short press on/off, hold 0.5 s for their settings pages  GLO system/global pages  REC unassigned   keys F3..G5 */
 #include "ms1_app.h"
 #include "ms1_scene.h"
+#include "ms1_pat.h"
 #include "ms1_math.h"
 #include "fm1.h"
 #include "fm1_device.h"
@@ -16,7 +17,7 @@ enum { ROWS = 15, CELL_H = 16 };   /* the screen is sent as 15 bands of 16 rows 
 #define COL_GREEN 0x07E0
 #define COL_GREY 0xAD55
 
-#define MS1_SHOWN_VERSION "1.0.0"
+#define MS1_SHOWN_VERSION "1.1.0"
 static uint16_t dirty_rows;
 static uint8_t splash_on; static uint32_t splash_t0, splash_ms;   /* power-up splash, about 1.5 s; any button or key skips it */
 static uint16_t band[FM1_SCREEN_WIDTH * CELL_H] __attribute__((aligned(32)));
@@ -50,7 +51,8 @@ static const char *const on_off[2] = {"OFF", "ON"};
 #define PAGE_MODE 22     /* hold SEL: program mode (single/split/layer), voice split, split point */
 #define PAGE_VOICE 23    /* then voice assign / trigger / priority / unison detune, and tune / bend / transpose / vibrato (24) */
 #define PAGE_VPATCH 25   /* hold EDIT: virtual patches 1-4 (25-28) */
-#define NPAGES 29
+#define PAGE_PAT 29      /* REC: the pattern player (a 16-step note roll for auditioning a patch) */
+#define NPAGES 30
 #define PAGE_NAME 20     /* hold SAVE: program name editor */
 #define PAGE_MANAGE 21   /* hold SAVE: store to / delete / init */
 #define PAGE_GLOBAL 18   /* GLO: MIDI channel, master tune, transpose */
@@ -64,55 +66,66 @@ static const char *const prio_names[3] = {"LAST", "LOW", "HIGH"};
 static const char *const pmode_names[3] = {"SINGLE", "SPLIT", "LAYER"};
 static const char *const tvoice_names[3] = {"1 + 3", "2 + 2", "3 + 1"};
 static const char *const assign_names[4] = {"MONO", "POLY", "UNISON", "----"};
-static const struct page { const char *title; struct param p[4]; unsigned n; } pages[NPAGES] = {
+static const struct page { const char *title; const struct param *p; unsigned n; } pages[NPAGES] = {   /* p points at exactly n parameters (custom pages have none) */
     /* 0-5  EDIT button: oscillators, mixer, filter, key/velocity, amp */
-    {"OSC 1",       {{7, 0, 0, 6, 0, 7, 0, osc1_waves}, {8, 0, 0, 127}, {9, 0, 0, 127}, {10, 0, 0, 63, 0, 63}}, 4},
-    {"OSC 2",       {{12, 0, 0, 2, 0, 3, 0, osc2_waves}, {12, 0, 0, 3, 4, 3, 0, osc2_mods}, {13, 1, 0, 24}, {14, 1, 0, 63}}, 4},
-    {"MIXER/PORTA", {{16, 0, 0, 127}, {17, 0, 0, 127}, {18, 0, 0, 127}, {15, 0, 0, 127, 0, 127}}, 4},
+    {"OSC 1",       (const struct param[]){{7, 0, 0, 6, 0, 7, 0, osc1_waves}, {8, 0, 0, 127}, {9, 0, 0, 127}, {10, 0, 0, 63, 0, 63}}, 4},
+    {"OSC 2",       (const struct param[]){{12, 0, 0, 2, 0, 3, 0, osc2_waves}, {12, 0, 0, 3, 4, 3, 0, osc2_mods}, {13, 1, 0, 24}, {14, 1, 0, 63}}, 4},
+    {"MIXER/PORTA", (const struct param[]){{16, 0, 0, 127}, {17, 0, 0, 127}, {18, 0, 0, 127}, {15, 0, 0, 127, 0, 127}}, 4},
     /* 3-5  still under EDIT: filter, key/velocity, amp */
-    {"FILTER",      {{20, 0, 0, 127}, {21, 0, 0, 127}, {22, 1, 0, 63}, {19, 0, 0, 3, 0, 3, 0, filter_names}}, 4},
-    {"KEY/VELOCITY", {{24, 1, 0, 63}, {23, 1, 0, 63}, {29, 1, 0, 63}, {28, 1, 0, 63}}, 4},
-    {"AMP",         {{25, 0, 0, 127}, {26, 1, 0, 63}, {27, 0, 0, 1, 6, 1, 0, on_off}, {27, 0, 0, 1, 0, 1, 0, on_off}}, 4},
+    {"FILTER",      (const struct param[]){{20, 0, 0, 127}, {21, 0, 0, 127}, {22, 1, 0, 63}, {19, 0, 0, 3, 0, 3, 0, filter_names}}, 4},
+    {"KEY/VELOCITY", (const struct param[]){{24, 1, 0, 63}, {23, 1, 0, 63}, {29, 1, 0, 63}, {28, 1, 0, 63}}, 4},
+    {"AMP",         (const struct param[]){{25, 0, 0, 127}, {26, 1, 0, 63}, {27, 0, 0, 1, 6, 1, 0, on_off}, {27, 0, 0, 1, 0, 1, 0, on_off}}, 4},
     /* 6-7  ENV button */
-    {"FILTER EG",   {{30, 0, 0, 127}, {31, 0, 0, 127}, {32, 0, 0, 127}, {33, 0, 0, 127}}, 4},
-    {"AMP EG",      {{34, 0, 0, 127}, {35, 0, 0, 127}, {36, 0, 0, 127}, {37, 0, 0, 127}}, 4},
+    {"FILTER EG",   (const struct param[]){{30, 0, 0, 127}, {31, 0, 0, 127}, {32, 0, 0, 127}, {33, 0, 0, 127}}, 4},
+    {"AMP EG",      (const struct param[]){{34, 0, 0, 127}, {35, 0, 0, 127}, {36, 0, 0, 127}, {37, 0, 0, 127}}, 4},
     /* 8-9  LFO button */
-    {"LFO 1",       {{38, 0, 0, 3, 0, 3, 0, lfo1_waves}, {38, 0, 0, 2, 4, 3, 0, seq_sync}, {40, 0, 0, 1, 7, 1, 0, on_off}, {38, 0, 4, 127}}, 4},
-    {"LFO 2",       {{41, 0, 0, 3, 0, 3, 0, lfo2_waves}, {41, 0, 0, 2, 4, 3, 0, seq_sync}, {43, 0, 0, 1, 7, 1, 0, on_off}, {41, 0, 4, 127}}, 4},
+    {"LFO 1",       (const struct param[]){{38, 0, 0, 3, 0, 3, 0, lfo1_waves}, {38, 0, 0, 2, 4, 3, 0, seq_sync}, {40, 0, 0, 1, 7, 1, 0, on_off}, {38, 0, 4, 127}}, 4},
+    {"LFO 2",       (const struct param[]){{41, 0, 0, 3, 0, 3, 0, lfo2_waves}, {41, 0, 0, 2, 4, 3, 0, seq_sync}, {43, 0, 0, 1, 7, 1, 0, on_off}, {41, 0, 4, 127}}, 4},
     /* 10-12  FX button */
-    {"DELAY",       {{22, 0, 1, 2, 0, 0, 0, dly_types}, {19, 0, 1, 1, 7, 1, 0, on_off}, {20, 0, 3, 127}, {21, 0, 1, 127}}, 4},
-    {"MOD FX",      {{25, 0, 1, 2, 0, 0, 0, mfx_types}, {23, 0, 1, 127}, {24, 0, 1, 127}}, 3},
-    {"EQ",          {{26, 0, 1, 29}, {27, 1, 1, 63}, {28, 0, 1, 29}, {29, 1, 1, 63}}, 4},
+    {"DELAY",       (const struct param[]){{22, 0, 1, 2, 0, 0, 0, dly_types}, {19, 0, 1, 1, 7, 1, 0, on_off}, {20, 0, 3, 127}, {21, 0, 1, 127}}, 4},
+    {"MOD FX",      (const struct param[]){{25, 0, 1, 2, 0, 0, 0, mfx_types}, {23, 0, 1, 127}, {24, 0, 1, 127}}, 3},
+    {"EQ",          (const struct param[]){{26, 0, 1, 29}, {27, 1, 1, 63}, {28, 0, 1, 29}, {29, 1, 1, 63}}, 4},
     /* 13-14  hold ARP */
-    {"ARP 1/2",     {{30, 0, 2, 300}, {33, 0, 1, 5, 0, 15, 0, arp_types}, {33, 0, 1, 3, 4, 3, 1}, {34, 0, 1, 100}}, 4},
-    {"ARP 2/2",     {{35, 0, 1, 5, 0, 0, 0, arp_res}, {36, 2, 1, 100}, {32, 0, 1, 1, 6, 1, 0, on_off}, {32, 0, 1, 2, 4, 3, 0, arp_targets}}, 4},
+    {"ARP 1/2",     (const struct param[]){{30, 0, 2, 300}, {33, 0, 1, 5, 0, 15, 0, arp_types}, {33, 0, 1, 3, 4, 3, 1}, {34, 0, 1, 100}}, 4},
+    {"ARP 2/2",     (const struct param[]){{35, 0, 1, 5, 0, 0, 0, arp_res}, {36, 2, 1, 100}, {32, 0, 1, 1, 6, 1, 0, on_off}, {32, 0, 1, 2, 4, 3, 0, arp_targets}}, 4},
     /* 15-17  hold SEQ */
-    {"SEQ 1/2",     {{52, 0, 0, 15, 0, 15, 0}, {53, 0, 0, 15, 4, 15, 1}, {53, 0, 0, 3, 2, 3, 0, seq_types}, {53, 0, 0, 2, 0, 3, 0, seq_sync}}, 4},
-    {"SEQ 2/2",     {{52, 0, 0, 1, 6, 1, 0, on_off}, {54, 0, 0, 30, 0, 0, 0, lane_targets}, {72, 0, 0, 30, 0, 0, 0, lane_targets}, {90, 0, 0, 30, 0, 0, 0, lane_targets}}, 4},
-    {"SEQ STEPS", {{0}}, 0},
+    {"SEQ 1/2",     (const struct param[]){{52, 0, 0, 15, 0, 15, 0}, {53, 0, 0, 15, 4, 15, 1}, {53, 0, 0, 3, 2, 3, 0, seq_types}, {53, 0, 0, 2, 0, 3, 0, seq_sync}}, 4},
+    {"SEQ 2/2",     (const struct param[]){{52, 0, 0, 1, 6, 1, 0, on_off}, {54, 0, 0, 30, 0, 0, 0, lane_targets}, {72, 0, 0, 30, 0, 0, 0, lane_targets}, {90, 0, 0, 30, 0, 0, 0, lane_targets}}, 4},
+    {"SEQ STEPS", 0, 0},
     /* 18-19  GLO button */
-    {"GLO 1/2 GLOBAL", {{0}}, 0},
-    {"GLO 2/2 SYSTEM", {{0}}, 0},
+    {"GLO 1/2 GLOBAL", 0, 0},
+    {"GLO 2/2 SYSTEM", 0, 0},
     /* 20-21  hold SAVE */
-    {"PROGRAM 1/2 NAME", {{0}}, 0},
-    {"PROGRAM 2/2 MANAGE", {{0}}, 0},
+    {"PROGRAM 1/2 NAME", 0, 0},
+    {"PROGRAM 2/2 MANAGE", 0, 0},
     /* 22-24  hold SEL */
-    {"PROGRAM MODE", {{16, 0, 1, 2, 4, 3, 0, pmode_names}, {16, 0, 1, 2, 6, 3, 0, tvoice_names}, {18, 0, 1, 127}}, 3},
-    {"VOICE 1/2",   {{1, 0, 0, 2, 6, 3, 0, assign_names}, {1, 0, 0, 1, 3, 1, 0, trig_names}, {1, 0, 0, 2, 0, 3, 0, prio_names}, {2, 0, 0, 99}}, 4},
-    {"VOICE 2/2",   {{3, 1, 0, 50}, {4, 1, 0, 12}, {5, 1, 0, 24}, {6, 1, 0, 63}}, 4},
+    {"PROGRAM MODE", (const struct param[]){{16, 0, 1, 2, 4, 3, 0, pmode_names}, {16, 0, 1, 2, 6, 3, 0, tvoice_names}, {18, 0, 1, 127}}, 3},
+    {"VOICE 1/2",   (const struct param[]){{1, 0, 0, 2, 6, 3, 0, assign_names}, {1, 0, 0, 1, 3, 1, 0, trig_names}, {1, 0, 0, 2, 0, 3, 0, prio_names}, {2, 0, 0, 99}}, 4},
+    {"VOICE 2/2",   (const struct param[]){{3, 1, 0, 50}, {4, 1, 0, 12}, {5, 1, 0, 24}, {6, 1, 0, 63}}, 4},
     /* 25-28  hold EDIT: virtual patches */
-    {"VIRTUAL PATCH 1", {{44, 0, 0, 7, 0, 15, 0, vp_src}, {44, 0, 0, 7, 4, 7, 0, vp_dst}, {45, 1, 0, 63}}, 3},
-    {"VIRTUAL PATCH 2", {{46, 0, 0, 7, 0, 15, 0, vp_src}, {46, 0, 0, 7, 4, 7, 0, vp_dst}, {47, 1, 0, 63}}, 3},
-    {"VIRTUAL PATCH 3", {{48, 0, 0, 7, 0, 15, 0, vp_src}, {48, 0, 0, 7, 4, 7, 0, vp_dst}, {49, 1, 0, 63}}, 3},
-    {"VIRTUAL PATCH 4", {{50, 0, 0, 7, 0, 15, 0, vp_src}, {50, 0, 0, 7, 4, 7, 0, vp_dst}, {51, 1, 0, 63}}, 3},
+    {"VIRTUAL PATCH 1", (const struct param[]){{44, 0, 0, 7, 0, 15, 0, vp_src}, {44, 0, 0, 7, 4, 7, 0, vp_dst}, {45, 1, 0, 63}}, 3},
+    {"VIRTUAL PATCH 2", (const struct param[]){{46, 0, 0, 7, 0, 15, 0, vp_src}, {46, 0, 0, 7, 4, 7, 0, vp_dst}, {47, 1, 0, 63}}, 3},
+    {"VIRTUAL PATCH 3", (const struct param[]){{48, 0, 0, 7, 0, 15, 0, vp_src}, {48, 0, 0, 7, 4, 7, 0, vp_dst}, {49, 1, 0, 63}}, 3},
+    {"VIRTUAL PATCH 4", (const struct param[]){{50, 0, 0, 7, 0, 15, 0, vp_src}, {50, 0, 0, 7, 4, 7, 0, vp_dst}, {51, 1, 0, 63}}, 3},
+    /* 29  REC */
+    {"PATTERN", 0, 0},
 };
 /* Keyboard layout (measured): the 27 keys are a chromatic F3..G5, so the 16 lower "white" keys are indices 0,2,4,6,7,9,11,12,14,16,18,19,21,23,24,26 and the 11 upper "black" keys are the rest. */
 static const uint8_t white_key[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26};
 static const char *const prog_actions[3] = {"STORE TO", "DELETE", "INIT"};
 static const char name_chars[] = " !#%()*+-./0123456789:<=>?ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 static unsigned name_pos, dest_slot, prog_action;
-static unsigned sel_step, sel_lane, led_sel_prev = 99, led_page_prev;
+static uint8_t last_pat_note = 60;   /* pitch the next OCT+ (record mode) adds: the note entered or edited last */
+static uint8_t rec_on;   /* pattern record mode: holding REC switches it on and off; while on, keys enter notes, OCT- deletes the note on the cursor step and moves on, OCT+ adds one (red PAT); it ends when the page is left */
+static unsigned roll_base = 48;   /* pattern roll: lowest note shown (a C), scrolls by octaves to follow the note being edited */
+static unsigned sel_pat, sel_step, sel_lane, led_sel_prev = 99, led_page_prev;
 static int led_play_prev = -3;
+static void roll_follow(unsigned n) {   /* scroll the roll by whole octaves until note n is inside the two shown octaves */
+    if (!n) return;
+    if (n < roll_base) roll_base = n / 12U * 12U;
+    else if (n > roll_base + 23U) roll_base = n / 12U * 12U - 12U;
+    if (roll_base < 36U) roll_base = 36U; else if (roll_base > 96U) roll_base = 96U;
+}
 static int step_of_key(unsigned key) { for (unsigned i = 0; i < 16; ++i) if (white_key[i] == key) return (int)i; return -1; }
 static const char *const mode_names[4] = {"SINGLE", "SPLIT", "LAYER", "VOCODR"};
 
@@ -133,6 +146,11 @@ static char *num(char *o, int v, unsigned width, int plus) {
     if (neg) *o++ = '-'; else if (plus) *o++ = '+';
     while (n) *o++ = t[--n];
     return o;
+}
+static char *note_name(char *o, int n) {   /* MIDI note -> "C#4" (C4 = 60) */
+    static const char nn[] = "C C#D D#E F F#G G#A A#B ";
+    *o++ = nn[(n % 12) * 2]; if (nn[(n % 12) * 2 + 1] != ' ') *o++ = nn[(n % 12) * 2 + 1];
+    return num(o, n / 12 - 1, 0, 0);
 }
 static void slot_name(char out[4], int slot) {
     if (slot < 0) { memcpy(out, "SYX", 4); return; }
@@ -168,8 +186,8 @@ static unsigned gfx_dirty(const struct view *a, const struct view *b) {   /* ban
     if (a->kind == 1 || a->kind == 3) {
         if (memcmp(a->rows, b->rows, sizeof a->rows) || memcmp(a->hint, b->hint, sizeof a->hint) || memcmp(a->edname, b->edname, sizeof a->edname) || a->sel != b->sel) m |= band_mask(52, 206);
         if (memcmp(a->notice, b->notice, sizeof a->notice)) m |= band_mask(201, 222);
-    } else if (a->kind == 2) {
-        if (memcmp(a->sv, b->sv, sizeof a->sv) || a->sstep != b->sstep || a->splay != b->splay) m |= band_mask(52, 158);
+    } else if (a->kind == 2 || a->kind == 4) {
+        if (memcmp(a->sv, b->sv, sizeof a->sv) || memcmp(a->plen, b->plen, sizeof a->plen) || a->sstep != b->sstep || a->splay != b->splay) m |= band_mask(52, 158);
         for (unsigned i = 0; i < 4; ++i) if (memcmp(&a->k[i], &b->k[i], sizeof a->k[i])) m |= band_mask(158, 201);
         if (memcmp(a->notice, b->notice, sizeof a->notice)) m |= band_mask(201, 222);
     } else if (a->graph) {
@@ -181,7 +199,7 @@ static unsigned gfx_dirty(const struct view *a, const struct view *b) {   /* ban
         for (unsigned i = 0; i < 4; ++i)
             if (memcmp(&a->k[i], &b->k[i], sizeof a->k[i])) m |= i < 2 ? band_mask(68, 120) : band_mask(128, 180);   /* label .. value text bottom (the values reach y 115 and 175) */
     }
-    if (memcmp(a->timbre, b->timbre, sizeof a->timbre) || memcmp(a->voice, b->voice, sizeof a->voice) || a->arp_on != b->arp_on || a->seq_on != b->seq_on || memcmp(a->oct, b->oct, sizeof a->oct)) m |= band_mask(222, 240);
+    if (memcmp(a->timbre, b->timbre, sizeof a->timbre) || memcmp(a->voice, b->voice, sizeof a->voice) || a->arp_on != b->arp_on || a->seq_on != b->seq_on || a->pat_on != b->pat_on || memcmp(a->oct, b->oct, sizeof a->oct)) m |= band_mask(222, 240);
     return m;
 }
 static void nice(char *t) {   /* SAW -> Saw, MOD WHEEL -> Mod Wheel; names with digits or symbols (24LPF, S&H, 1/4) stay as they are */
@@ -203,6 +221,18 @@ static void gfx_custom(struct view *v, const uint8_t *p, const uint8_t *t, uint3
         v->k[1].label = "Lane"; v->k[1].v = (float)sel_lane / 2.f; o = v->k[1].text; o = num(o, (int)sel_lane + 1, 0, 0); *o = 0;
         v->k[2].label = "Smooth"; v->k[2].is_name = 1; v->k[2].v = (q[1] & 1) ? 0.f : 1.f; strcpy(v->k[2].text, (q[1] & 1) ? "Off" : "On");
         v->k[3].label = "Target"; v->k[3].is_name = 1; { const unsigned ti = q[0] > 30 ? 0U : q[0]; v->k[3].v = (float)ti / 30.f; strncpy(v->k[3].text, lane_targets[ti], sizeof v->k[3].text - 1); nice(v->k[3].text); }
+    } else if (page_i == PAGE_PAT) {
+        const struct ms1_pat *pt = ms1_app_pat();
+        const int base = (int)roll_base, n = pt->note[sel_pat & 15];
+        v->kind = 4; v->sstep = (int)sel_pat; v->splay = pt->run ? pt->play : -1;
+        for (unsigned k = 0; k < 16; ++k) { const int nk = pt->note[k], r = nk - base; v->sv[k] = (int8_t)(k >= pt->steps ? -2 : !nk ? -1 : r < 0 ? 0 : r > 23 ? 23 : r); v->plen[k] = (uint8_t)(nk && k < pt->steps ? ms1_pat_len(pt, k) : 1); }
+        v->k[0].label = "Note";
+        if (n) { o = note_name(v->k[0].text, n); *o = 0; v->k[0].v = (float)(n < base ? 0 : n - base > 23 ? 23 : n - base) / 23.f; }
+        else strcpy(v->k[0].text, "--");
+        v->k[1].label = "Length";   /* length of the note on the cursor step; "--" on a rest */
+        if (n) { const unsigned ln = ms1_pat_len(pt, sel_pat & 15); v->k[1].v = (float)(ln - 1U) / 15.f; o = num(v->k[1].text, (int)ln, 0, 0); *o = 0; } else strcpy(v->k[1].text, "--");
+        v->k[2].label = "Steps"; v->k[2].v = (float)(pt->steps - 1) / 15.f; o = v->k[2].text; o = num(o, pt->steps, 0, 0); *o = 0;
+        v->k[3].label = "Tempo"; v->k[3].v = (float)(pt->tempo - 40) / 200.f; o = v->k[3].text; o = num(o, pt->tempo, 0, 0); *o = 0;
     } else if (page_i == PAGE_SYSTEM) {
         v->kind = 1;
         o = b; o = num(o, (int)stat_peak_pct, 0, 0); *o++ = '%'; *o = 0; put_row(v, "Peak DSP load", b, stat_peak_pct > 90 ? COL_RED : 0);
@@ -238,13 +268,13 @@ static void gfx_build(struct view *v, const uint8_t *p, const uint8_t *t, const 
     { char *o = v->oct; *o++ = 'O'; *o++ = 'C'; *o++ = 'T'; o = num(o, (int)octave_shift - 2, 2, 1); *o = 0; }
     strcpy(v->title, pages[page_i].title);
     { const char *n = ms1_app_notice(now); if (n) { strncpy(v->notice, n, sizeof v->notice - 1); } }
-    v->arp_on = (p[32] & 0x80) != 0; v->seq_on = (t[52] & 0x80) != 0; v->modified = ms1_app_modified() != 0;
+    v->arp_on = (p[32] & 0x80) != 0; v->seq_on = (t[52] & 0x80) != 0; v->pat_on = rec_on ? 2 : ms1_app_pat()->run; v->modified = ms1_app_modified() != 0;
     v->ovr = over_seen_at && (uint32_t)(now - over_seen_at) < 5000U; v->variant = 1;
     if (page_i == 3) { v->graph = 1; v->ftype = t[19] & 3; v->fcut = t[20]; v->fres = t[21]; v->fegi = (int)t[22] - 64; }
     else if (page_i == 6 || page_i == 7) v->graph = 2;
     else if (page_i == 8 || page_i == 9) { v->graph = 3; v->gp[2] = (int)page_i - 8; }
     else if (page_i == 12) v->graph = 4;
-    if (page_i >= PAGE_STEPS && page_i <= PAGE_MANAGE) { gfx_custom(v, p, t, now); return; }
+    if ((page_i >= PAGE_STEPS && page_i <= PAGE_MANAGE) || page_i == PAGE_PAT) { gfx_custom(v, p, t, now); return; }
     static const char *const labs[29][4] = {
         [0] = {"Wave", "Ctrl 1", "Ctrl 2", "DWGS"}, [1] = {"Wave", "Mod", "Semitone", "Tune"}, [2] = {"Osc 1", "Osc 2", "Noise", "Porta"},
         [3] = {"Cutoff", "Res", "EG Int", "Type"}, [4] = {"Filt Key", "Filt Vel", "Amp Key", "Amp Vel"}, [5] = {"Level", "Pan", "Gate", "Distort"},
@@ -264,8 +294,7 @@ static void gfx_build(struct view *v, const uint8_t *p, const uint8_t *t, const 
         k->label = labs[page_i][i]; k->v = (float)(val - lo) / (float)(pr->hi - lo); k->bipolar = pr->is_signed != 0;
         if (pr->names) { strncpy(k->text, pr->names[val], sizeof k->text - 1); k->is_name = 1;
             nice(k->text); }   /* SAW -> Saw; names with digits or symbols (24LPF, S&H, 1/4) stay as they are */
-        else if (page_i == PAGE_MODE && i == 2) { static const char nn[] = "C C#D D#E F F#G G#A A#B "; char *o = k->text; const int n = val, oc = n / 12 - 1;
-            *o++ = nn[(n % 12) * 2]; if (nn[(n % 12) * 2 + 1] != ' ') *o++ = nn[(n % 12) * 2 + 1]; o = num(o, oc, 0, 0); *o = 0; }
+        else if (page_i == PAGE_MODE && i == 2) { char *o = note_name(k->text, val); *o = 0; }
         else if (page_i == 12) { char *o = k->text;
             if (!(i & 1)) {   /* band frequency: high 1.0k..18k, low 40 Hz..1.0k */
                 const float f = (i == 0 ? 1000.f : 40.f) * ms1_powf(i == 0 ? 18.f : 25.f, (float)val * (1.f / 29.f)); const int fi = (int)(f + 0.5f);
@@ -303,6 +332,7 @@ static void key_event(unsigned key, int down) {
 }
 static uint32_t acc_now, acc_last[4];
 static void edit_param(unsigned i, int steps) {
+    if (i >= pages[page_i].n) return;   /* pages with fewer than four parameters (and custom pages) have no knob there */
     const uint8_t *prog = ms1_app_program();
     const struct param *pr = resolve(&pages[page_i].p[i], prog, prog + 38 + 108 * timbre);
     const unsigned base = pr->is_abs ? 0U : 38U + 108U * timbre, off = base + pr->offset;
@@ -325,6 +355,7 @@ static void edit_param(unsigned i, int steps) {
 }
 static void page_group(unsigned p, unsigned *first, unsigned *count) {   /* the button groups: EDIT 0-5, ENV 6-7, LFO 8-9, FX 10-12, ARP 13-14, SEQ 15-17, GLO 18-19, SAVE 20-21, SEL 22-24, EDIT-hold 25-28 */
     static const uint8_t start[12] = {0, 6, 8, 10, 13, 15, 18, 20, 22, 23, 25, 29};
+    if (p >= 29) { *first = 29; *count = 1; return; }
     unsigned g = 0; while (g < 10 && p >= start[g + 1]) ++g;
     *first = start[g]; *count = (unsigned)(start[g + 1] - start[g]);
 }
@@ -354,6 +385,10 @@ void groove_screen_control(void) {
     uint32_t pressed = c.buttons & ~prev_buttons, keys_down = c.keys & ~prev_keys, keys_up = ~c.keys & prev_keys;
     for (unsigned k = 0; k < 27; ++k) {
         if ((keys_down & (1U << k)) && page_i == PAGE_STEPS && step_of_key(k) >= 0) { sel_step = (unsigned)step_of_key(k); state_dirty = 1; continue; }
+        if ((keys_down & (1U << k)) && page_i == PAGE_PAT && rec_on) {   /* record mode step entry: the key's note goes into the selected step (and sounds), then the cursor moves on */
+            const int pn = 53 + (int)k + ((int)octave_shift - 2) * 12;
+            if (pn > 0 && pn < 128) { struct ms1_pat *kp = ms1_app_pat(); if (!kp->note[sel_pat & 15]) kp->len[sel_pat & 15] = 1; kp->note[sel_pat & 15] = (uint8_t)pn; last_pat_note = (uint8_t)pn; roll_follow((unsigned)pn); sel_pat = (sel_pat + 1U) & 15U; roll_follow(ms1_app_pat()->note[sel_pat]); }
+        }
         if (keys_down & (1U << k)) key_event(k, 1);
         if (keys_up & (1U << k)) key_event(k, 0);
     }
@@ -426,16 +461,38 @@ void groove_screen_control(void) {
             }
         }
     }
+    if (page_i == PAGE_NAME && (pressed & 3U)) {   /* name editor: OCT- clears the whole name, OCT+ is a backspace (deletes the character under the cursor and moves back) */
+        if (pressed & 1U) { for (unsigned k = 0; k < 12; ++k) ms1_app_edit(k, ' '); name_pos = 0; ms1_app_notify("NAME CLEARED"); }
+        else { ms1_app_edit(name_pos, ' '); if (name_pos) --name_pos; }
+        state_dirty = 1;
+    } else if (page_i == PAGE_PAT && rec_on && (pressed & 3U)) {   /* record mode: OCT- deletes the note on the cursor step and moves to the next; OCT+ adds one (the last pitch used) if the step is empty and moves on. Outside record mode they change the octave */
+        struct ms1_pat *dp = ms1_app_pat(); const unsigned i = sel_pat & 15;
+        if (pressed & 1U) { dp->note[i] = 0; dp->len[i] = 1; sel_pat = (i + 1U) & 15U; roll_follow(dp->note[sel_pat]); }   /* delete and move on to the next step */
+        else { if (!dp->note[i]) { dp->note[i] = last_pat_note; dp->len[i] = 1; } roll_follow(dp->note[i]); sel_pat = (i + 1U) & 15U; roll_follow(dp->note[sel_pat]); }   /* add (an existing note stays) and move on */
+        state_dirty = 1;
+    } else
     if ((pressed & (1U << 0)) && octave_shift > 0) { for (unsigned k = 0; k < 27; ++k) key_event(k, 0); --octave_shift; state_dirty = 1; }
-    if ((pressed & (1U << 1)) && octave_shift < 4) { for (unsigned k = 0; k < 27; ++k) key_event(k, 0); ++octave_shift; state_dirty = 1; }
-    if (pressed & (1U << 12)) { ms1_app_all_off(); }   /* PLAY/STOP: all notes off */
+    else if ((pressed & (1U << 1)) && octave_shift < 4) { for (unsigned k = 0; k < 27; ++k) key_event(k, 0); ++octave_shift; state_dirty = 1; }
+    {   /* REC: a press opens the pattern page (HOME leaves it); holding it 0.5 s switches record mode on / off */
+        static uint32_t rec_t; static uint8_t rec_down, rec_held;
+        if (pressed & (1U << 13)) { rec_t = now; rec_down = 1; rec_held = 0; page_i = PAGE_PAT; state_dirty = 1; }
+        if (rec_down && (c.buttons & (1U << 13)) && !rec_held && (int32_t)(now - rec_t - HOLD_MS) >= 0) { rec_held = 1; rec_on ^= 1U; ms1_app_notify(rec_on ? "RECORD ON" : "RECORD OFF"); state_dirty = 1; }
+        if (rec_down && (~c.buttons & prev_buttons & (1U << 13))) rec_down = 0;
+    }
+    {   /* PLAY/STOP: a short press (on release) starts or stops the pattern; holding it 0.5 s stops all playing notes */
+        static uint32_t ps_t; static uint8_t ps_on, ps_hold;
+        if (pressed & (1U << 12)) { ps_t = now; ps_on = 1; ps_hold = 0; }
+        if (ps_on && (c.buttons & (1U << 12)) && !ps_hold && (int32_t)(now - ps_t - HOLD_MS) >= 0) { ps_hold = 1; ms1_app_all_off(); ms1_app_notify("ALL NOTES OFF"); state_dirty = 1; }
+        if (ps_on && (~c.buttons & prev_buttons & (1U << 12))) { ps_on = 0; if (!ps_hold) { ms1_app_pat_toggle(now); ms1_app_notify(ms1_app_pat()->run ? "PATTERN ON" : "PATTERN OFF"); state_dirty = 1; } }
+    }
     /* Encoders: 0 SELECT (program)  6 PRESETS (bank, 16 programs)  1 ALGORITHM (page)  2..5 KNOB1..4 (parameters) */
     if (c.encoders[0] || c.encoders[6]) {
         int s = ms1_app_slot() < 0 ? 0 : ms1_app_slot();
         s = (s + c.encoders[0] + 16 * c.encoders[6]) & 127;
         ms1_app_select((unsigned)s); state_dirty = 1;
     }
-    if (c.encoders[1]) {   /* ALGORITHM: steps through the pages of the current group only (EDIT, ENV, LFO, FX, ARP, SEQ, GLO, SAVE, VOICE) */
+    if (c.encoders[1] && page_i == PAGE_PAT) { sel_pat = (sel_pat + 16U + (unsigned)(c.encoders[1] > 0 ? 1 : -1)) & 15U; roll_follow(ms1_app_pat()->note[sel_pat]); state_dirty = 1; }   /* ALGORITHM on the pattern page: move the cursor */
+    else if (c.encoders[1]) {   /* ALGORITHM: steps through the pages of the current group only (EDIT, ENV, LFO, FX, ARP, SEQ, GLO, SAVE, VOICE) */
         unsigned first, count; page_group(page_i, &first, &count);
         int pg = (int)(page_i - first) + (c.encoders[1] > 0 ? 1 : -1);
         page_i = first + (unsigned)((pg + (int)count) % (int)count); state_dirty = 1;
@@ -460,6 +517,7 @@ void groove_screen_control(void) {
     } else if (page_i == PAGE_SYSTEM) {
     } else if (page_i == PAGE_NAME) {
         if (c.encoders[2]) { int v = (int)name_pos + (c.encoders[2] > 0 ? 1 : -1); name_pos = (unsigned)(v < 0 ? 11 : v > 11 ? 0 : v); state_dirty = 1; }
+        if (c.encoders[4]) { name_pos = c.encoders[4] > 0 ? 11U : 0U; state_dirty = 1; }   /* KNOB 3: jump to the last / first character */
         if (c.encoders[3]) {
             const int nc = (int)sizeof name_chars - 1; int ci = 0;
             char cur = (char)ms1_app_program()[name_pos]; if (cur >= 'a' && cur <= 'z') cur = (char)(cur - 32);
@@ -470,6 +528,20 @@ void groove_screen_control(void) {
     } else if (page_i == PAGE_MANAGE) {
         if (c.encoders[2]) { dest_slot = (dest_slot + 128U + (unsigned)(c.encoders[2] > 0 ? 1 : -1)) & 127U; armed_until = 0; state_dirty = 1; }
         if (c.encoders[3]) { int v = (int)prog_action + (c.encoders[3] > 0 ? 1 : -1); prog_action = (unsigned)(v < 0 ? 2 : v > 2 ? 0 : v); armed_until = 0; state_dirty = 1; }
+    } else if (page_i == PAGE_PAT) {
+        struct ms1_pat *pt = ms1_app_pat();
+        if (c.encoders[2]) {   /* KNOB1: note of the selected step (down past the lowest note = rest); the roll scrolls to follow it */
+            uint8_t *nn = &pt->note[sel_pat & 15]; int n = *nn;
+            if (!n) n = c.encoders[2] > 0 ? (int)roll_base + 12 + c.encoders[2] - 1 : 0; else n += c.encoders[2];
+            if (!*nn) pt->len[sel_pat & 15] = 1;   /* a new note starts one step long */
+            *nn = (uint8_t)(n < 36 ? 0 : n > 108 ? 108 : n); if (*nn) last_pat_note = *nn; roll_follow(*nn); state_dirty = 1;
+        }
+        if (c.encoders[3] && pt->note[sel_pat & 15]) {   /* KNOB2: length of the note on the cursor step (nothing on a rest); it stops at the next note or the end of the pattern */
+            const unsigned i = sel_pat & 15, cur = ms1_pat_len(pt, i), mx = ms1_pat_maxlen(pt, i); int l = (int)cur + c.encoders[3];
+            pt->len[i] = (uint8_t)(l < 1 ? 1 : (unsigned)l > mx ? mx : l); state_dirty = 1;
+        }
+        if (c.encoders[4]) { int n = pt->steps + c.encoders[4]; pt->steps = (uint8_t)(n < 1 ? 1 : n > 16 ? 16 : n); if (pt->next >= pt->steps) pt->next = 0; state_dirty = 1; }   /* KNOB3: pattern length */
+        if (c.encoders[5]) { int t = pt->tempo + c.encoders[5] * (c.encoders[5] < -2 || c.encoders[5] > 2 ? 3 : 1); pt->tempo = (uint16_t)(t < 40 ? 40 : t > 240 ? 240 : t); state_dirty = 1; }   /* KNOB4: tempo */
     } else
     for (unsigned i = 0; i < 4; ++i) if (c.encoders[2 + i]) { acc_now = now; edit_param(i, c.encoders[2 + i]); state_dirty = 1; }
     {   /* step LEDs: the playing step lights (as on the real unit); with the sequence off, the selected step */
@@ -482,6 +554,13 @@ void groove_screen_control(void) {
         }
     }
     led_page_prev = page_i;
+    if (rec_on && page_i != PAGE_PAT) { rec_on = 0; state_dirty = 1; }   /* record mode ends when the pattern page is left */
+    {   /* the playing step moves on its own: redraw when it changes (on the pattern page) or when the pattern starts / stops (PAT in the bottom bar) */
+        static int8_t pl_prev = -9; static uint8_t run_prev;
+        const struct ms1_pat *pt = ms1_app_pat();
+        if (pt->run != run_prev || (page_i == PAGE_PAT && pt->play != pl_prev)) state_dirty = 1;
+        run_prev = pt->run; pl_prev = pt->play;
+    }
     prev_buttons = c.buttons; prev_keys = c.keys;
     ms1_app_poll(now);
     if (now - last_stats >= 250U) {

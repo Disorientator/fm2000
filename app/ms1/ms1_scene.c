@@ -129,7 +129,7 @@ void scene_top(struct gfx *g, const struct view *v) {   /* slot, mode, name, oct
 }
 void scene_bottom(struct gfx *g, const struct view *v) {   /* timbre, voice mode, ARP, SEQ, OVR */
   gfx_text(g, &gfont_small, 3, 224, v->timbre, C_TXT, GA_LEFT); gfx_text(g, &gfont_small, 28, 224, v->voice, C_TXT, GA_LEFT);
-  gfx_text(g, &gfont_small, 92, 224, "ARP", v->arp_on ? C_GREEN : C_DIM, GA_LEFT); gfx_text(g, &gfont_small, 124, 224, "SEQ", v->seq_on ? C_GREEN : C_DIM, GA_LEFT);
+  gfx_text(g, &gfont_small, 79, 224, "ARP", v->arp_on ? C_GREEN : C_DIM, GA_LEFT); gfx_text(g, &gfont_small, 110, 224, "SEQ", v->seq_on ? C_GREEN : C_DIM, GA_LEFT); gfx_text(g, &gfont_small, 141, 224, "PAT", v->pat_on == 2 ? C_RED : v->pat_on ? C_GREEN : C_DIM, GA_LEFT);   /* the three centred under the page name (SEQ at x = 120) */
   gfx_text(g, &gfont_small, 237, 224, v->oct, C_TXT, GA_RIGHT);
 }
 void scene_bars4(struct gfx *g, const struct view *v) {   /* the four parameters across the bottom */

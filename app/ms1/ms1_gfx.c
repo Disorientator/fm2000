@@ -1,3 +1,4 @@
+#define MS1_GFONT_DEFINE   /* the one place the font tables are defined */
 #include "ms1_gfx.h"
 /* libm-free helpers (the firmware has no libm) */
 static inline float gfloorf(float x) { int i = (int)x; return (float)(i > x ? i - 1 : i); }

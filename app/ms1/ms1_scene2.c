@@ -29,6 +29,26 @@ static void steps(struct gfx *g, const struct view *v) {
     if (i == v->splay) gfx_rect(g, x + 1, 56, w - 2, 3, RGB(0, 255, 0));   /* playing step marker */
   }
 }
+/* Pattern roll: 16 columns x 24 rows (two octaves, 4 px each) in the same box as the step editor.  Rows are black-key shaded, an octave line every 12. */
+static void roll(struct gfx *g, const struct view *v) {
+  const uint16_t grid = RGB(70, 70, 70), faint = RGB(32, 38, 40), key = RGB(14, 18, 20), off = RGB(18, 18, 18);
+  const int x0 = 8, w = 14, y0 = 55, rh = 4;
+  static const uint8_t blk[12] = {0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0};   /* C C# D D# E F F# G G# A A# B */
+  for (int r = 0; r < 24; r++) {
+    const int n = 23 - r;
+    if (blk[n % 12]) gfx_rect(g, x0, y0 + r * rh, 16 * w, rh, key);
+    if (n % 12 == 0) gfx_rect(g, x0, y0 + r * rh + rh - 1, 16 * w, 1, grid);
+  }
+  for (int i = 0; i < 16; i++) {
+    const int x = x0 + i * w;
+    if (v->sv[i] == -2) gfx_rect(g, x, y0, w, 24 * rh, off);
+    if (i == v->splay) gfx_rect(g, x, y0, w, 24 * rh, RGB(10, 60, 12));
+    if (i) gfx_rect(g, x, y0, 1, 24 * rh, (i & 3) ? faint : grid);
+    if (v->sv[i] >= 0) gfx_rect(g, x + 2, y0 + (23 - v->sv[i]) * rh, v->plen[i] * w - 3, rh - 1, (v->splay >= i && v->splay < i + v->plen[i]) ? RGB(0, 255, 0) : C_NUM);
+  }
+  gfx_frame(g, x0, 54, 16 * w, 101, RGB(90, 90, 90));
+  gfx_frame(g, x0 + v->sstep * w, 55, w + 1, 99, C_TXT);   /* cursor */
+}
 static void name(struct gfx *g, const struct view *v) {
   const int cw = 18, x0 = 12;
   for (int i = 0; i < 12; i++) {
@@ -44,6 +64,7 @@ void scene_custom(struct gfx *g, const struct view *v) {
   scene_top(g, v);
   if (v->kind == 1) { rows(g, v, 56, 22); if (v->hint[0]) gfx_text(g, &gfont_small, 120, 185, v->hint, C_GREY, GA_CENTER); }
   else if (v->kind == 2) { steps(g, v); scene_bars4(g, v); }
+  else if (v->kind == 4) { roll(g, v); scene_bars4(g, v); }
   else name(g, v);
   scene_frame(g, v);
   scene_bottom(g, v);

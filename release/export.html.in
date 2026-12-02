@@ -134,6 +134,7 @@ async function openPorts(){
   $('mstat').textContent='Connected: '+input.name;$('mstat').className='ok';}
 $('conn').onclick=async()=>{
   try{if(!window.isSecureContext)throw Error('Open this page over HTTPS (or from http://localhost), not from a file.');
+    if(typeof navigator.requestMIDIAccess!=='function')throw Error('This browser has no Web MIDI. Open this page in Chrome or Edge (not inside a camera, QR or app viewer), and not Firefox or Safari.');
     access=await navigator.requestMIDIAccess({sysex:true});access.onstatechange=()=>{fillPorts()};fillPorts();await openPorts();
   }catch(err){$('mstat').textContent=err.message;$('mstat').className='bad';input=output=null}refresh()};
 for(const id of ['inp','outp'])$(id).onchange=async()=>{if(!access)return;try{await openPorts()}catch(e){$('mstat').textContent=e.message;$('mstat').className='bad';input=output=null}refresh()};

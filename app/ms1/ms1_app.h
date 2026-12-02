@@ -27,6 +27,10 @@ void ms1_app_edit(unsigned offset, uint8_t value);
 unsigned ms1_app_modified(void);
 void ms1_app_note(unsigned note, unsigned velocity);   /* velocity 0 = release; panel keys */
 void ms1_app_all_off(void);
+struct ms1_pat;   /* pattern player (ms1_pat.h): the panel edits it directly, both run in the control task */
+struct ms1_pat *ms1_app_pat(void);
+void ms1_app_pat_stop(void);
+void ms1_app_pat_toggle(uint32_t now_ms);   /* start / stop; stopping releases its note */
 /* One-line status message with a 2.5 s lifetime; NULL when none. */
 const char *ms1_app_notice(uint32_t now_ms);
 void ms1_app_notify(const char *text);
