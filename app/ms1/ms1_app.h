@@ -29,6 +29,8 @@ void ms1_app_note(unsigned note, unsigned velocity);   /* velocity 0 = release; 
 void ms1_app_all_off(void);
 struct ms1_pat;   /* pattern player (ms1_pat.h): the panel edits it directly, both run in the control task */
 struct ms1_pat *ms1_app_pat(void);
+int ms1_app_pat_modified(void);            /* the pattern differs from the stored one */
+void ms1_app_pat_save(uint32_t now_ms);    /* store it now */
 void ms1_app_pat_stop(void);
 void ms1_app_pat_toggle(uint32_t now_ms);   /* start / stop; stopping releases its note */
 /* One-line status message with a 2.5 s lifetime; NULL when none. */

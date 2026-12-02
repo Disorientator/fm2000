@@ -1,20 +1,38 @@
 /* MS-1 pattern player: a 16-step note pattern for auditioning a patch without holding keys.  Runs in the control task (called from ms1_app_poll),
- * sixteenth-note steps at its own tempo, plays through the same key path as the panel keys.  Lives in RAM only (not stored with programs).
+ * sixteenth-note steps at its own tempo, plays through the same key path as the panel keys.  Not stored with programs: the working pattern is saved on its own (see ms1_store).
  * Header-only so it can be tested on the host. */
 #ifndef MS1_PAT_H
 #define MS1_PAT_H
 #include <stdint.h>
+#include <stddef.h>
+#include <string.h>
 struct ms1_pat {
   uint8_t note[16], len[16];        /* MIDI note per step, 0 = rest; length in steps of the note starting there (use ms1_pat_len(), which limits it) */
   uint8_t steps, gate; uint16_t tempo;   /* pattern length 1..16, gate 5..100 % of a step, BPM 40..240 */
   uint8_t run, next, sounding, curNote, covered; int8_t play;   /* running; next step to start; a note is sounding; its number; step started last (-1 none) */
   uint32_t nextOn, offAt; uint16_t frac;   /* ms times; frac = 1/256 ms carry so odd tempos do not drift */
 };
-static inline void ms1_pat_init(struct ms1_pat *p) {
-  static const uint8_t demo[16] = {48, 60, 55, 60, 51, 63, 0, 48, 60, 55, 67, 0, 53, 56, 60, 0};   /* C3 C4 G3 C4 Eb3 Eb4 - C3 C4 G3 G4 - F3 Ab3 C4 - */
+static inline void ms1_pat_init(struct ms1_pat *p) {   /* an empty pattern: 16 steps, no notes, 120 BPM */
   uint8_t *b = (uint8_t *)p; for (unsigned i = 0; i < sizeof *p; i++) b[i] = 0;
-  for (unsigned i = 0; i < 16; i++) { p->note[i] = demo[i]; p->len[i] = 1; }
+  for (unsigned i = 0; i < 16; i++) p->len[i] = 1;
   p->steps = 16; p->gate = 60; p->tempo = 120; p->play = -1;
+}
+/* The part of a pattern that is stored (40 bytes): steps, tempo (2), reserved, then note[16] and len[16] as one block, 4 reserved.
+ * The record is CRC-protected by the store, so only the steps and the tempo are range-checked here. */
+#define MS1_PAT_BYTES 40
+typedef char ms1_pat_layout_check[offsetof(struct ms1_pat, len) == 16 ? 1 : -1];   /* note[] and len[] sit next to each other */
+static __attribute__((unused, noinline)) void ms1_pat_pack(const struct ms1_pat *p, uint8_t o[MS1_PAT_BYTES]) {
+  memset(o, 0, MS1_PAT_BYTES);
+  o[0] = p->steps; o[1] = (uint8_t)p->tempo; o[2] = (uint8_t)(p->tempo >> 8);
+  memcpy(o + 4, p->note, 32);
+}
+/* Loads a stored pattern; 0 = ok, -1 = the data is not a valid pattern (p is left as it was). */
+static __attribute__((unused, noinline)) int ms1_pat_unpack(struct ms1_pat *p, const uint8_t in[MS1_PAT_BYTES]) {
+  const unsigned t = (unsigned)in[1] | ((unsigned)in[2] << 8);
+  if (in[0] < 1 || in[0] > 16 || t < 40 || t > 240) return -1;
+  p->steps = in[0]; p->tempo = (uint16_t)t;
+  memcpy(p->note, in + 4, 32);
+  return 0;
 }
 /* A note lasts until the next note, the end of the pattern or its own length, whichever comes first. */
 static inline unsigned ms1_pat_maxlen(const struct ms1_pat *p, unsigned i) { unsigned m = 1; while (i + m < p->steps && !p->note[i + m]) m++; return m; }

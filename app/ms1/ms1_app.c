@@ -18,9 +18,14 @@ static void key(unsigned n, unsigned v) {
     if ((ms1_features(&synth) & MS1_FEAT_ARP) && ms1_arp_key(&synth, &arp, (uint8_t)n, (uint8_t)v, v != 0)) return;
     if (v) ms1_note_on(&synth, (uint8_t)n, (uint8_t)v); else ms1_note_off(&synth, (uint8_t)n);
 }
-static struct ms1_pat pat;
+static struct ms1_pat pat; static uint8_t pat_saved[MS1_PAT_BYTES], pat_mod; static uint32_t pat_chk;   /* pat_saved: what is stored (or queued to be); pat_mod: the pattern differs from it */
 static void pat_note(unsigned n, unsigned v) { key(n, v); }   /* the pattern plays through the key path (arpeggiator, split / layer) like the panel keys */
 struct ms1_pat *ms1_app_pat(void) { return &pat; }
+int ms1_app_pat_modified(void) { return pat_mod; }
+void ms1_app_pat_save(uint32_t now) {   /* SAVE on the pattern page: written now, even while it plays */
+    uint8_t r[MS1_PAT_BYTES]; ms1_pat_pack(&pat, r); memcpy(pat_saved, r, sizeof r); pat_mod = 0; ms1_pattern_save(r);
+    (void)ms1_store_poll(now, 1); (void)ms1_store_poll(now, 1);   /* the second call writes the sector when the first one had a program write to finish */
+}
 void ms1_app_pat_toggle(uint32_t now) { if (pat.run) ms1_pat_stop(&pat, pat_note); else ms1_pat_start(&pat, now); }
 static volatile uint8_t ready;
 #define WARM_HOLD 140U   /* blocks of silence after start-up (about 0.4 s) */
@@ -248,6 +253,7 @@ static void handle_sysex(uint32_t now) {
 /* ---- control task --------------------------------------------------------------------- */
 void ms1_app_init(void) {
     ms1_init(&synth, RATE); ms1_arp_init(&arp); ms1_pat_init(&pat);
+    { uint8_t r[MS1_PAT_BYTES]; if (ms1_pattern_load(r) != 0 || ms1_pat_unpack(&pat, r) != 0) ms1_pat_pack(&pat, r); memcpy(pat_saved, r, sizeof r); }   /* the saved pattern, or an empty one */
     (void)ms1_globals_load(&glob); apply_globals();
     ms1_fx_attach(&synth.fx, malloc(MS1_FX_BYTES), MS1_FX_BYTES);   /* delay memory from the heap, not from the linked image; NULL leaves the effects off */
     ready = 1;
@@ -281,6 +287,12 @@ void ms1_app_poll(uint32_t now) {
     if (want_valid && ms1_stage_program(&synth, want) == 0) want_valid = 0;
     ms1_control_tick(&synth);
     ms1_pat_tick(&pat, now, pat_note);
+    ms1_pattern_hold(pat.run);   /* no flash write for the pattern while it plays; it is saved once it stops */
+    if ((int32_t)(now - pat_chk) >= 50) {
+        uint8_t r[MS1_PAT_BYTES]; pat_chk = now; ms1_pat_pack(&pat, r);
+        pat_mod = memcmp(r, pat_saved, sizeof r) != 0;
+        if (pat_mod && glob.patAuto && !pat.run) { memcpy(pat_saved, r, sizeof r); ms1_pattern_save(r); pat_mod = 0; }   /* automatic: queued, written 0.8 s after the last change */
+    }
     if (ms1_features(&synth) & MS1_FEAT_ARP) ms1_arp_tick(&synth, &arp, now);
     ms1_store_poll(now, 0);
 }

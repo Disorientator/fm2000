@@ -158,7 +158,10 @@ int main(int argc, char **argv) {
     /* pattern player: REC opens the page, keys enter notes, knobs edit, holding PLAY/STOP starts and stops it, a short press silences it */
     {
         struct ms1_pat *pt = ms1_app_pat();
-        CHECK(pt->steps == 16 && pt->tempo == 120 && !pt->run && pt->note[0] == 48, "pattern defaults");
+        { int notes = 0; for (int i = 0; i < 16; ++i) notes += pt->note[i] != 0 || pt->len[i] != 1;
+          CHECK(pt->steps == 16 && pt->tempo == 120 && !pt->run && notes == 0, "the pattern starts empty (steps %u tempo %u notes %d)", pt->steps, pt->tempo, notes); }
+        { static const uint8_t demo[16] = {48, 60, 55, 60, 51, 63, 0, 48, 60, 55, 67, 0, 53, 56, 60, 0};   /* a pattern for the tests below */
+          for (int i = 0; i < 16; ++i) { pt->note[i] = demo[i]; pt->len[i] = 1; } }
         ctl.buttons = 1u << 13; tick(3); ctl.buttons = 0; tick(3);                 /* REC */
         ctl.encoders[5] = 1; tick(1); CHECK(pt->tempo == 121, "tempo knob (%u)", pt->tempo);
         ctl.encoders[5] = -1; tick(1);
@@ -211,6 +214,92 @@ int main(int argc, char **argv) {
         FILE *g = fopen("/tmp/ms1_pat.ppm", "wb"); fprintf(g, "P6\n240 240\n255\n");
         for (int y = 0; y < 240; ++y) for (int x = 0; x < 240; ++x) { uint16_t p = screen[y][x]; fputc(((p >> 11) & 31) * 255 / 31, g); fputc(((p >> 5) & 63) * 255 / 63, g); fputc((p & 31) * 255 / 31, g); }
         fclose(g);
+    }
+    /* the working pattern is saved on its own and survives a restart; with nothing stored an empty one is shown */
+    {
+        static uint8_t progs0[8 * 4096], progs1[8 * 4096];
+        struct ms1_pat *pt = ms1_app_pat();
+        ms1_app_pat_stop(); tick(600);                                              /* let anything queued from the tests above be written */
+        memcpy(progs0, flash, sizeof progs0);
+        memset(flash + 8 * 4096, 0xFF, 4096);                                        /* no settings and no pattern stored */
+        ms1_app_init(); tick(5); pt = ms1_app_pat();
+        { int notes = 0; for (int i = 0; i < 16; ++i) notes += pt->note[i] != 0; CHECK(pt->steps == 16 && pt->tempo == 120 && notes == 0, "empty pattern when nothing is stored"); }
+        { const int w = flash_writes; tick(1200); CHECK(flash_writes == w, "an unchanged pattern is not written"); }
+        const int w0 = flash_writes, e0 = flash_erases;
+        for (int i = 0; i < 16; ++i) { pt->note[i] = (uint8_t)(i % 3 ? 40 + i : 0); pt->len[i] = 1; }
+        pt->len[3] = 2; pt->steps = 12; pt->tempo = 97;
+        tick(300); CHECK(flash_writes == w0, "not written 600 ms after the edit");
+        tick(300); CHECK(flash_writes == w0 + 1 && flash_erases == e0 + 1, "written once, 800 ms after the last edit (writes %d erases %d)", flash_writes - w0, flash_erases - e0);
+        struct ms1_pat want = *pt;
+        ms1_app_init(); tick(5); pt = ms1_app_pat();
+        CHECK(!memcmp(pt->note, want.note, 16) && !memcmp(pt->len, want.len, 16) && pt->steps == 12 && pt->tempo == 97, "the pattern is back after a restart (steps %u tempo %u)", pt->steps, pt->tempo);
+        CHECK(!pt->run && !pt->sounding, "the restored pattern is not running");
+        /* nothing is written while it plays; it is saved once it stops */
+        ms1_app_pat_toggle(now_ms); pt->note[0] = 99; { const int w = flash_writes; tick(1000); CHECK(flash_writes == w, "no pattern write while it plays"); }
+        ms1_app_pat_stop(); tick(500);
+        ms1_app_init(); tick(5); pt = ms1_app_pat(); CHECK(pt->note[0] == 99, "the edit made while playing was saved after stopping (%u)", pt->note[0]);
+        /* an edit queued just before play is also held back until the pattern stops */
+        pt->note[2] = 77; tick(60); ms1_app_pat_toggle(now_ms);
+        { const int w = flash_writes; tick(1000); CHECK(flash_writes == w, "a queued pattern write waits while it plays"); }
+        ms1_app_pat_stop(); tick(500);
+        ms1_app_init(); tick(5); pt = ms1_app_pat(); CHECK(pt->note[2] == 77, "the queued edit was written after stopping (%u)", pt->note[2]);
+        /* the settings record next to it is not lost */
+        { struct ms1_globals gs = {5, 3, 2, 0, 1}, gl; ms1_app_set_globals(&gs); tick(500);
+          ms1_app_init(); tick(5); pt = ms1_app_pat(); CHECK(ms1_globals_load(&gl) == 0 && gl.midiCh == 5 && gl.tune == 3 && gl.transpose == 2, "settings saved");
+          CHECK(pt->note[0] == 99 && pt->steps == 12, "the pattern survives a settings save");
+          pt->note[1] = 61; tick(500); ms1_app_init(); tick(5); pt = ms1_app_pat();
+          CHECK(pt->note[1] == 61 && ms1_globals_load(&gl) == 0 && gl.midiCh == 5 && gl.tune == 3, "the settings survive a pattern save"); }
+        /* a damaged record gives an empty pattern, the settings stay */
+        flash[8 * 4096 + 256 + 12] ^= 0x01;
+        ms1_app_init(); tick(5); pt = ms1_app_pat();
+        { int notes = 0; for (int i = 0; i < 16; ++i) notes += pt->note[i] != 0; struct ms1_globals gl; CHECK(notes == 0 && pt->steps == 16 && pt->tempo == 120 && ms1_globals_load(&gl) == 0 && gl.midiCh == 5, "a damaged pattern record gives an empty pattern"); }
+        tick(300); memcpy(progs1, flash, sizeof progs1);
+        CHECK(!memcmp(progs0, progs1, sizeof progs0), "stored programs untouched by pattern and settings saves");
+    }
+    /* pattern auto-save option (GLO page 2, KNOB 1) and SAVE on the pattern page */
+    {
+        struct ms1_pat *pt; struct ms1_globals gl;
+        memset(flash + 8 * 4096, 0xFF, 4096); ms1_app_init(); tick(5);
+        CHECK(ms1_app_globals()->patAuto == 1, "pattern auto-save is on by default");
+        { uint8_t rec[256]; memset(rec, 0xFF, sizeof rec); rec[0] = 'M'; rec[1] = 'S'; rec[2] = '1'; rec[3] = 'G'; rec[4] = 1; rec[5] = 3; rec[6] = 0; rec[7] = 0; rec[8] = 0;   /* a record from before the option existed */
+          const uint16_t crc = ms1_crc16(rec, 254); rec[254] = (uint8_t)(crc >> 8); rec[255] = (uint8_t)crc; memcpy(flash + 8 * 4096, rec, sizeof rec); }
+        CHECK(ms1_globals_load(&gl) == 0 && gl.midiCh == 3 && gl.patAuto == 1, "an older settings record means auto-save on");
+        ms1_app_init(); tick(5); pt = ms1_app_pat();
+        ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(3);                    /* HOME */
+        ctl.buttons = 1u << 7; tick(3); ctl.buttons = 0; tick(3);                    /* GLO: global page */
+        ctl.buttons = 1u << 7; tick(3); ctl.buttons = 0; tick(3);                    /* GLO again: the system page */
+        ctl.encoders[2] = -1; tick(1); tick(450);                                    /* KNOB 1 left: manual */
+        CHECK(ms1_app_globals()->patAuto == 0 && ms1_globals_load(&gl) == 0 && gl.patAuto == 0 && gl.midiCh == 3, "KNOB 1 on the system page switches auto-save off and it is stored");
+        ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(3);                    /* HOME */
+        ctl.buttons = 1u << 13; tick(3); ctl.buttons = 0; tick(3);                   /* REC: the pattern page */
+        const int w0 = flash_writes;
+        pt->note[0] = 52; pt->note[4] = 59; tick(1500);
+        CHECK(flash_writes == w0 && ms1_app_pat_modified(), "manual mode: edits are not written, the pattern is marked as modified");
+        ctl.buttons = 1u << 9; tick(3); ctl.buttons = 0; tick(3);                    /* SAVE once: only asks */
+        CHECK(flash_writes == w0 && ms1_app_pat_modified(), "first SAVE press only asks");
+        ctl.buttons = 1u << 9; tick(3); ctl.buttons = 0; tick(3);                    /* SAVE again */
+        CHECK(flash_writes == w0 + 1 && !ms1_app_pat_modified(), "second SAVE press stores the pattern (writes %d)", flash_writes - w0);
+        { const uint8_t keep[16] = {0}; (void)keep; struct ms1_pat want = *pt; ms1_app_init(); tick(5); pt = ms1_app_pat();
+          CHECK(!memcmp(pt->note, want.note, 16) && ms1_app_globals()->patAuto == 0, "the stored pattern is back after a restart and the option is still manual"); }
+        /* it also stores while playing */
+        pt->note[1] = 61; ms1_app_pat_toggle(now_ms); tick(100);
+        { const int w = flash_writes; ctl.buttons = 1u << 9; tick(3); ctl.buttons = 0; tick(3); ctl.buttons = 1u << 9; tick(3); ctl.buttons = 0; tick(3);
+          CHECK(flash_writes == w + 1 && !ms1_app_pat_modified(), "SAVE twice stores the pattern while it plays"); }
+        ms1_app_pat_stop(); tick(5);
+        /* the first press on the pattern page does not arm the program save on another page */
+        { ctl.buttons = 1u << 9; tick(3); ctl.buttons = 0; tick(3);                  /* arm on the pattern page */
+          ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(3);                  /* HOME */
+          pt->note[2] = 70; ms1_app_edit(20 + 38, 91); tick(500);                      /* a modified program on the home page */
+          const int e = flash_erases; ctl.buttons = 1u << 9; tick(3); ctl.buttons = 0; tick(500);
+          CHECK(flash_erases == e, "a SAVE press armed on the pattern page does not save the program elsewhere"); }
+        /* a program save elsewhere still works */
+        { ctl.buttons = 1u << 9; tick(3); ctl.buttons = 0; tick(3); const int e = flash_erases; tick(400); ms1_app_edit(20 + 38, 99); ctl.buttons = 1u << 9; tick(3); ctl.buttons = 0; tick(3);
+          ctl.buttons = 1u << 9; tick(3); ctl.buttons = 0; tick(300); CHECK(flash_erases > e, "SAVE twice on another page still stores the program"); }
+        /* back to automatic */
+        ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(3); ctl.buttons = 1u << 7; tick(3); ctl.buttons = 0; tick(3); ctl.buttons = 1u << 7; tick(3); ctl.buttons = 0; tick(3);
+        ctl.encoders[2] = 1; tick(1); tick(300);
+        CHECK(ms1_app_globals()->patAuto == 1, "KNOB 1 right switches auto-save back on");
+        pt = ms1_app_pat(); pt->note[3] = 64; { const int w = flash_writes; tick(1500); CHECK(flash_writes == w + 1, "automatic again: the change is written"); }
     }
     printf(fails ? "FAILED (%d)\n" : "all app tests passed\n", fails);
     return fails != 0;

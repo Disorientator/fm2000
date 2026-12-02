@@ -17,7 +17,7 @@ enum { ROWS = 15, CELL_H = 16 };   /* the screen is sent as 15 bands of 16 rows 
 #define COL_GREEN 0x07E0
 #define COL_GREY 0xAD55
 
-#define MS1_SHOWN_VERSION "1.1.0"
+#define MS1_SHOWN_VERSION "1.1.1"
 static uint16_t dirty_rows;
 static uint8_t splash_on; static uint32_t splash_t0, splash_ms;   /* power-up splash, about 1.5 s; any button or key skips it */
 static uint16_t band[FM1_SCREEN_WIDTH * CELL_H] __attribute__((aligned(32)));
@@ -223,6 +223,7 @@ static void gfx_custom(struct view *v, const uint8_t *p, const uint8_t *t, uint3
         v->k[3].label = "Target"; v->k[3].is_name = 1; { const unsigned ti = q[0] > 30 ? 0U : q[0]; v->k[3].v = (float)ti / 30.f; strncpy(v->k[3].text, lane_targets[ti], sizeof v->k[3].text - 1); nice(v->k[3].text); }
     } else if (page_i == PAGE_PAT) {
         const struct ms1_pat *pt = ms1_app_pat();
+        if (ms1_app_pat_modified()) strcpy(v->title, "PATTERN *");   /* not stored yet */
         const int base = (int)roll_base, n = pt->note[sel_pat & 15];
         v->kind = 4; v->sstep = (int)sel_pat; v->splay = pt->run ? pt->play : -1;
         for (unsigned k = 0; k < 16; ++k) { const int nk = pt->note[k], r = nk - base; v->sv[k] = (int8_t)(k >= pt->steps ? -2 : !nk ? -1 : r < 0 ? 0 : r > 23 ? 23 : r); v->plen[k] = (uint8_t)(nk && k < pt->steps ? ms1_pat_len(pt, k) : 1); }
@@ -235,6 +236,7 @@ static void gfx_custom(struct view *v, const uint8_t *p, const uint8_t *t, uint3
         v->k[3].label = "Tempo"; v->k[3].v = (float)(pt->tempo - 40) / 200.f; o = v->k[3].text; o = num(o, pt->tempo, 0, 0); *o = 0;
     } else if (page_i == PAGE_SYSTEM) {
         v->kind = 1;
+        put_row(v, "Pattern save", ms1_app_globals()->patAuto ? "Auto" : "Manual", 0); strcpy(v->hint, "KNOB 1: pattern save");
         o = b; o = num(o, (int)stat_peak_pct, 0, 0); *o++ = '%'; *o = 0; put_row(v, "Peak DSP load", b, stat_peak_pct > 90 ? COL_RED : 0);
         o = b; o = num(o, (int)stat_over_raw, 0, 0); *o = 0; put_row(v, "Overruns", b, stat_over_raw ? COL_RED : 0);
         put_row(v, "Firmware", MS1_SHOWN_VERSION, 0);   /* shown version; FM1_RELEASE_VERSION must stay "Vnn" for the SDK build and updater */
@@ -449,14 +451,17 @@ void groove_screen_control(void) {
         if (save_on && (~c.buttons & prev_buttons & (1U << 9))) {
             save_on = 0;
             if (!save_hold) {
-                if (armed_until && (int32_t)(armed_until - now) > 0) {
+                static uint8_t armed_pat;   /* the first press was on the pattern page: SAVE there stores the pattern, not the program */
+                const uint8_t pp = page_i == PAGE_PAT;
+                if (armed_until && (int32_t)(armed_until - now) > 0 && armed_pat == pp) {
                     armed_until = 0;
-                    if (page_i == PAGE_MANAGE) {
+                    if (pp) { ms1_app_pat_save(now); ms1_app_notify("PATTERN SAVED"); }
+                    else if (page_i == PAGE_MANAGE) {
                         if (prog_action == 0) (void)ms1_app_store_to(dest_slot);
                         else if (prog_action == 1) (void)ms1_app_delete(dest_slot);
                         else ms1_app_init_edit();
                     } else ms1_app_save();
-                } else { armed_until = now + 2000U; ms1_app_notify("PRESS SAVE AGAIN"); }
+                } else { armed_until = now + 2000U; armed_pat = pp; ms1_app_notify(pp ? "SAVE PATTERN?" : "PRESS SAVE AGAIN"); }
                 state_dirty = 1;
             }
         }
@@ -515,6 +520,7 @@ void groove_screen_control(void) {
         if (c.encoders[5]) { int v = g.clock + (c.encoders[5] > 0 ? 1 : -1); g.clock = (int8_t)(v < 0 ? 0 : v > 2 ? 2 : v); ch = 1; }
         if (ch) { ms1_app_set_globals(&g); state_dirty = 1; }
     } else if (page_i == PAGE_SYSTEM) {
+        if (c.encoders[2]) { struct ms1_globals g = *ms1_app_globals(); const uint8_t a = c.encoders[2] > 0; if (a != g.patAuto) { g.patAuto = a; ms1_app_set_globals(&g); state_dirty = 1; } }   /* KNOB 1: pattern auto-save */
     } else if (page_i == PAGE_NAME) {
         if (c.encoders[2]) { int v = (int)name_pos + (c.encoders[2] > 0 ? 1 : -1); name_pos = (unsigned)(v < 0 ? 11 : v > 11 ? 0 : v); state_dirty = 1; }
         if (c.encoders[4]) { name_pos = c.encoders[4] > 0 ? 11U : 0U; state_dirty = 1; }   /* KNOB 3: jump to the last / first character */
