@@ -35,7 +35,7 @@ footer{margin-top:36px;padding-top:18px;border-top:1px solid var(--line);color:v
 <p><a href="./">&larr; Firmware installer</a> &middot; <a href="bank.html">Bank uploader</a> &middot; <a href="export.html">Patch export</a></p>
 <h1><span>/*MS1_NAME*/</span> help and usage</h1>
 <p class="sub">A quick guide to the controls, the display and the first steps. Names in capitals are the labels printed on the FM-1.</p>
-<nav><a href="#start">First steps</a><a href="#screen">The display</a><a href="#controls">Buttons and knobs</a><a href="#pages">Parameter pages</a><a href="#programs">Saving programs</a><a href="#seq">Arpeggiator and sequencer</a><a href="#midi">MIDI</a><a href="#tips">Notes</a></nav>
+<nav><a href="#start">First steps</a><a href="#screen">The display</a><a href="#controls">Buttons and knobs</a><a href="#pages">Parameter pages</a><a href="#programs">Saving programs</a><a href="#seq">Arpeggiator and sequencer</a><a href="#pattern">Pattern player</a><a href="#midi">MIDI</a><a href="#tips">Notes</a></nav>
 
 <div class="note" style="border-left-color:var(--red)"><b>Loud sounds are possible.</b> With high resonance, certain cutoff settings can produce very loud peaks, especially on low-frequency or noisy sounds. Turn your volume down before experimenting with cutoff and resonance, and use caution with headphones to protect your hearing and your speakers.</div>
 
@@ -52,7 +52,7 @@ footer{margin-top:36px;padding-top:18px;border-top:1px solid var(--line);color:v
 <div class="card"><ul>
 <li><b>Top:</b> the program slot (for example A01) and mode (Single, Split or Layer), then the program name. A red <b>OVR</b> in the top-right corner appears if the processor was overloaded.</li>
 <li><b>Middle:</b> the four parameters of the current page. Most pages show four bars with values, which the four knobs control in order, left to right. Some pages show a live graph (filter response, envelope, LFO shape, EQ curve) with the four values around it.</li>
-<li><b>Bottom bar:</b> the current timbre (T1 or T2), the voice mode (Mono, Poly or Unison), <b>ARP</b> and <b>SEQ</b> (lit when switched on), the octave shift, and the name of the current page in the middle of the line above.</li>
+<li><b>Bottom bar:</b> the current timbre (T1 or T2), the voice mode (Mono, Poly or Unison), <b>ARP</b>, <b>SEQ</b> and <b>PAT</b> (ARP and SEQ light up when switched on; PAT is green while the pattern plays and red while record mode is on), the octave shift, and the name of the current page in the middle of the line above.</li>
 <li>A short message (for example PRESS SAVE AGAIN) appears briefly when something needs your attention.</li>
 </ul></div>
 
@@ -70,12 +70,12 @@ footer{margin-top:36px;padding-top:18px;border-top:1px solid var(--line);color:v
 <tr><td>FX</td><td>Delay, then mod FX, then EQ</td><td>&ndash;</td></tr>
 <tr><td>ARP</td><td>Switch the arpeggiator on or off</td><td>Arpeggiator settings pages</td></tr>
 <tr><td>SEQ</td><td>Switch the motion sequencer on or off</td><td>Sequencer settings and step editor</td></tr>
-<tr><td>SAVE</td><td>Press once, then again within 2 seconds, to store the program</td><td>Name editor and program page (store to, delete, init)</td></tr>
+<tr><td>SAVE</td><td>Press once, then again within 2 seconds, to store the program (on the Pattern page: to store the pattern)</td><td>Name editor and program page (store to, delete, init)</td></tr>
 <tr><td>GLO</td><td>Global settings (MIDI channel, tune, transpose, clock), then the system page (pattern save Auto/Manual, DSP load, firmware)</td><td>&ndash;</td></tr>
 <tr><td>HOME</td><td>Back to the filter page</td><td>&ndash;</td></tr>
-<tr><td>OCT- / OCT+</td><td>OCT+ shifts the keyboard up (up to four octaves), OCT- brings it back down</td><td>&ndash;</td></tr>
+<tr><td>OCT- / OCT+</td><td>OCT+ shifts the keyboard up (up to four octaves), OCT- brings it back down. In record mode on the Pattern page: OCT- deletes the note on the cursor step and OCT+ inserts one, each moving on to the next step</td><td>&ndash;</td></tr>
 <tr><td>PLAY/STOP</td><td>Starts or stops the pattern</td><td>All notes off</td></tr>
-<tr><td>REC</td><td>Pattern page</td><td>&ndash;</td></tr>
+<tr><td>REC</td><td>Pattern page</td><td>Record mode on or off (Pattern page)</td></tr>
 </table></div>
 <p class="sub">Holding a button for its second, third or fourth page works the same way: each further hold moves on to the next page in that group. The ALGORITHM knob stays inside the group you are in. For example, in the EDIT group it cycles through the six sound pages, and in the FX group through delay, mod FX and EQ.</p>
 
@@ -100,6 +100,7 @@ footer{margin-top:36px;padding-top:18px;border-top:1px solid var(--line);color:v
 <tr><td>Voice 1 / 2 (hold SEL again)</td><td>Assign (Mono, Poly, Unison), Trigger, Priority, Unison Detune / Tune, Bend, Transpose, Vibrato</td></tr>
 <tr><td>Virtual patches (hold EDIT)</td><td>Source, Dest, Intensity for patches 1 to 4</td></tr>
 <tr><td>Global (GLO)</td><td>MIDI channel, Tune, Transpose, Clock (Internal, External or Auto)</td></tr>
+<tr><td>System (GLO, second page)</td><td>Pattern save (Auto or Manual; turn KNOB 1 to change it), then Peak DSP load, Overruns and Firmware version (read only)</td></tr>
 </table></div>
 
 <h2 id="programs">Saving programs</h2>
@@ -107,16 +108,26 @@ footer{margin-top:36px;padding-top:18px;border-top:1px solid var(--line);color:v
 <li><b>Quick save:</b> press <b>SAVE</b>, then press it again within two seconds. The program is stored in the slot it came from. The first press only shows PRESS SAVE AGAIN, so nothing is written by accident.</li>
 <li><b>Rename:</b> hold <b>SAVE</b>. KNOB 1 chooses the character position and KNOB 2 changes the character. KNOB 3 jumps to the last character (turn right) or the first (turn left). <b>OCT-</b> clears the whole name and <b>OCT+</b> is a backspace (it deletes the character under the cursor and moves back one).</li>
 <li><b>Store to another slot, delete or initialise:</b> hold <b>SAVE</b>, then hold it again to move to the program page. KNOB 1 chooses the slot and KNOB 2 chooses Store To, Delete or Init. Then press <b>SAVE</b> briefly, and again within two seconds, to confirm.</li>
-<li>Programs are kept when the unit is switched off. There are 128 slots.</li>
+<li>Programs are kept when the unit is switched off. There are 128 slots. The pattern is stored separately (see <a href="#pattern">Pattern player</a>).</li>
 </ul></div>
 
 <h2 id="seq">Arpeggiator and sequencer</h2>
 <div class="card"><ul>
 <li>Press <b>ARP</b> to switch the arpeggiator on, then hold notes. Hold <b>ARP</b> for its settings, and either use the <b>ALGORITHM</b> knob or hold it again for the other page(s).</li>
 <li>Press <b>SEQ</b> to switch the three-lane, 16-step motion sequencer on. Hold <b>SEQ</b> for its settings, and either use the <b>ALGORITHM</b> knob or hold it again for the other page(s). The third page is the <b>step editor</b>.</li>
-<li><b>Pattern player</b>, for trying out a sound without holding keys: press <b>REC</b> to open the Pattern page, which shows a 16-step note roll (two octaves; it scrolls by an octave when the note you are editing leaves the view). The <b>ALGORITHM</b> knob moves the cursor. Keys only play notes, unless record mode is on. <b>Hold REC</b> (half a second) to switch record mode on or off: <b>PAT</b> turns red while it is on, pressing a key puts its note into the cursor step and moves on, <b>OCT-</b> deletes the note on the cursor step and moves to the next step (so repeated clicks clear a run of steps), and <b>OCT+</b> adds a note there (the pitch you used last) if the step is empty and moves to the next step (a step that already has a note keeps it). Outside record mode OCT-/OCT+ change the keyboard octave as usual. Record mode ends when you leave the page. KNOB 1 also changes the note (turn down past the lowest note for a rest). KNOB 2 sets the length of the note under the cursor in steps (a note lasts until its length, the next note or the end of the pattern, so a long note shows as a longer bar; on a rest it shows &ldquo;--&rdquo;), KNOB 3 the pattern length and KNOB 4 the tempo. The pattern starts empty. By default it is saved automatically about a second after you stop editing (not while it is playing; it is written once you stop it), and it is loaded again at power-on. It is separate from your programs, and there is one pattern for the whole unit. <b>SAVE</b> on the Pattern page stores the pattern (press it twice, as for programs; it also works while the pattern plays), and SAVE on any other page still stores the program. A star after PATTERN means the pattern has changes that are not stored yet. To save only when you choose, open the second GLO page (press <b>GLO</b> twice) and turn <b>KNOB 1</b> to switch <i>Pattern save</i> from Auto to Manual: edits are then kept only until you press SAVE on the Pattern page. Press <b>PLAY/STOP</b> to start or stop the pattern (<b>PAT</b> lights green while it runs); it keeps playing while you edit other pages or change programs, and it plays through the arpeggiator if that is on. Holding PLAY/STOP switches all playing notes off. The pattern is not stored with programs and starts again from a built-in example after power-up.</li>
 <li>In the step editor, the &ldquo;white&rdquo; note keys select steps 1 to 16 and the selected step stays lit. <b>KNOB 1</b> sets the value of the step, <b>KNOB 2</b> picks the lane, <b>KNOB 3</b> switches smoothing on and off, and <b>KNOB 4</b> chooses which knob the lane moves.</li>
 <li>With the clock set to <b>External</b> or <b>Auto</b> in the global settings, the arpeggiator and the sequencer follow the incoming MIDI clock, and the sequencer stays locked to it.</li>
+</ul></div>
+
+<h2 id="pattern">Pattern player</h2>
+<div class="card"><ul>
+<li>The pattern player is for trying out a sound without holding keys. Press <b>REC</b> to open the Pattern page, which shows a 16-step note roll (two octaves; it scrolls by an octave when the note you are editing leaves the view). The pattern starts empty.</li>
+<li>The <b>ALGORITHM</b> knob moves the cursor along the steps. <b>KNOB 1</b> sets the note of the cursor step (turn down past the lowest note for a rest). <b>KNOB 2</b> sets the length of that note in steps: a note lasts until its length, the next note or the end of the pattern, so a long note shows as a longer bar (on a rest it shows &ldquo;--&rdquo;). <b>KNOB 3</b> sets the pattern length (1 to 16 steps) and <b>KNOB 4</b> the tempo (40 to 240 BPM; the pattern does not follow MIDI clock).</li>
+<li><b>PLAY/STOP:</b> a short press starts or stops the pattern. Holding it (half a second) switches all playing notes off. The pattern keeps playing while you edit other pages or change programs, and it plays through the arpeggiator if that is on. Notes from the keys or MIDI IN play along with it.</li>
+<li><b>Entering notes:</b> keys only play notes, unless record mode is on. Hold <b>REC</b> for half a second to switch record mode on or off; <b>PAT</b> turns red while it is on. In record mode, pressing a key puts its note into the cursor step and moves on. <b>OCT-</b> deletes the note on the cursor step and moves to the next step (so repeated clicks clear a run of steps). <b>OCT+</b> inserts a note there (the pitch you used last) if the step is empty, and moves to the next step (a step that already has a note keeps it). Outside record mode OCT-/OCT+ change the keyboard octave as usual. Record mode ends when you leave the page.</li>
+<li><b>Saving the pattern:</b> there is one pattern for the whole unit. It is stored separately from the programs and is not part of a <code>.syx</code> export. By default it is saved automatically about a second after you stop editing (not while it is playing; it is written once you stop it) and it is loaded again at power-on. A star after PATTERN (<b>PATTERN *</b>) means the pattern has changes that are not stored yet.</li>
+<li><b>SAVE on the Pattern page</b> stores the pattern (press it twice; it also works while the pattern plays). On every other page SAVE still stores the program.</li>
+<li><b>Manual saving:</b> press <b>GLO</b> twice to reach the system page and turn <b>KNOB 1</b> to switch <i>Pattern save</i> from Auto to Manual. Edits are then kept only until you press SAVE on the Pattern page, and are lost at power-off if you do not.</li>
 </ul></div>
 
 <h2 id="midi">MIDI</h2>
