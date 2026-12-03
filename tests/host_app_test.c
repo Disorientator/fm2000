@@ -26,7 +26,8 @@ void fm1_controls_init(void) {} void fm1_controls_read(struct fm1_controls *s) {
 void fm1_led_set(unsigned k, int on) { if (on) leds |= 1ull << (k & 63); else leds &= ~(1ull << (k & 63)); }
 void fm1_screen_init(void) {} void fm1_screen_fill(unsigned x, unsigned y, unsigned w, unsigned h, uint16_t c) { (void)x; (void)y; (void)w; (void)h; (void)c; }
 static int submits; static uint16_t screen[240][240];
-int fm1_screen_submit(unsigned x, unsigned y, unsigned w, unsigned h, uint16_t *px, size_t n) { (void)n; for (unsigned r = 0; r < h; ++r) memcpy(&screen[y + r][x], px + r * w, w * 2); ++submits; return 0; }
+static int sublog[4096], nsub;
+int fm1_screen_submit(unsigned x, unsigned y, unsigned w, unsigned h, uint16_t *px, size_t n) { (void)n; if (nsub < 4096) sublog[nsub++] = (int)(y / 16); for (unsigned r = 0; r < h; ++r) memcpy(&screen[y + r][x], px + r * w, w * 2); ++submits; return 0; }
 int fm1_screen_pending(void) { return 0; }
 uint32_t fm1_device_clock(void) { return 24000000u; }
 void fm1_audio_stats_read(struct fm1_audio_stats *s) { memset(s, 0, sizeof *s); s->peak_ticks = 800000; }
@@ -339,6 +340,20 @@ int main(int argc, char **argv) {
           ctl.buttons = 1u << 1; tick(3); ctl.buttons = 0; tick(2); }
         ms1_app_pat_stop(); tick(5);
         CHECK(KEYLEDS == 0, "no key stays lit after the pattern stops");
+    }
+    {   /* a frame is always sent top to bottom, whatever was drawn before (a wrapped order tears the moving graph line in the middle) */
+        ctl = (struct fm1_controls){0}; tick(300);
+        ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(300);                                  /* HOME: filter page */
+        ctl.encoders[1] = 1; tick(1); ctl.encoders[1] = 0; tick(200);                              /* ALGORITHM: the Key/Velocity page */
+        for (int e = 0; e < 3; ++e) { ctl.encoders[2] = 1; tick(1); ctl.encoders[2] = 0; tick(80); }   /* an edit there */
+        ctl.encoders[1] = -1; tick(1); ctl.encoders[1] = 0; tick(300);                             /* back to the filter page */
+        int bad = 0, frames = 0;
+        for (int e = 0; e < 6; ++e) {
+            ctl.encoders[2] = e & 1 ? -1 : 1; nsub = 0; tick(1); ctl.encoders[2] = 0; tick(80);
+            for (int k = 1; k < nsub; ++k) if (sublog[k] < sublog[k - 1]) ++bad;
+            frames += nsub > 0;
+        }
+        CHECK(frames == 6 && bad == 0, "after another page was edited, a graph frame is still sent top to bottom (%d out-of-order steps in %d frames)", bad, frames);
     }
     /* pattern page: ALGORITHM no longer moves the cursor, PRESETS does */
     {

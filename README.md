@@ -57,7 +57,7 @@ The pages need a Chromium-based browser (Chrome or Edge) over HTTPS, because the
 2. Copy this project's files over it and run `powershell -ExecutionPolicy Bypass -File Install-MS1.ps1 -Sdk C:\path\to\fm1_open`. This moves the old application files to `app-groove-backup\`; nothing is deleted.
 3. Build from the `sdk` folder: `.\Build.ps1 -FirmwareOnly -Toolchain 'C:\JL\pi32'`.
 4. Run `.\Preflight-MS1.ps1`, and read `docs\MS1-SAFE-FLASHING.md` before flashing. It explains the routine, safe mode (`Set-MS1-Features.ps1`) and how to recover a unit that will not boot.
-5. Build the release site (flasher, bank uploader, patch export, help) with `.\Make-MS1-Release.ps1 -ProductName 'FM-2000' -Version '1.1.2' -SiteUrl 'https://fm2000.disorientator.workers.dev'`. The output is in `build\ms1-release`, ready for any static host.
+5. Build the release site (flasher, bank uploader, patch export, help) with `.\Make-MS1-Release.ps1 -ProductName 'FM-2000' -Version '1.1.3' -SiteUrl 'https://fm2000.disorientator.workers.dev'`. The output is in `build\ms1-release`, ready for any static host.
 
 FM-2000 is the product name; the source uses the internal codename "MS1" (`app/ms1/`, `Make-MS1-Release.ps1`, and the `MS1` SysEx ID).
 

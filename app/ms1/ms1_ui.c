@@ -17,7 +17,7 @@ enum { ROWS = 15, CELL_H = 16 };   /* the screen is sent as 15 bands of 16 rows 
 #define COL_GREEN 0x07E0
 #define COL_GREY 0xAD55
 
-#define MS1_SHOWN_VERSION "1.1.2"
+#define MS1_SHOWN_VERSION "1.1.3"
 static uint16_t dirty_rows;
 static uint8_t splash_on; static uint32_t splash_t0, splash_ms;   /* power-up splash, about 1.5 s; any button or key skips it */
 static uint16_t band[FM1_SCREEN_WIDTH * CELL_H] __attribute__((aligned(32)));
@@ -304,7 +304,9 @@ static void gfx_build(struct view *v, const uint8_t *p, const uint8_t *t, const 
         else { char *o = k->text; o = num(o, val + pr->add, 0, pr->is_signed != 0); *o = 0; }
     }
 }
+static unsigned paint_last, paint_idle = 1;
 static void rebuild(uint32_t now) {
+    paint_idle = 1;   /* only called with no band waiting: the next frame starts at the top */
     const uint8_t *p = ms1_app_program();
     char sn[4];
     slot_name(sn, ms1_app_slot());
@@ -312,10 +314,10 @@ static void rebuild(uint32_t now) {
     dirty_rows |= gfx_dirty(&next_v, &shown_v);
     shown_v = next_v;
 }
-static unsigned paint_last;
 static void paint(void) {
     if (!dirty_rows || fm1_screen_pending()) return;
-    unsigned r = (paint_last + 1U) % ROWS;   /* round robin: while a knob is moving the same bands are dirtied again and again, and picking the lowest one each time starved the others */
+    if (paint_idle) { paint_idle = 0; paint_last = ROWS - 1U; }   /* every frame is sent from the top band down; a new frame starts only when the last one is complete, so no band can be starved */
+    unsigned r = (paint_last + 1U) % ROWS;
     while (!(dirty_rows & (1U << r))) r = (r + 1U) % ROWS;
     struct gfx g = { band, FM1_SCREEN_WIDTH, (int)(r * CELL_H), CELL_H };
     if (splash_on) scene_splash(&g, splash_ms, MS1_SHOWN_VERSION); else scene_draw(&g, &next_v);
@@ -553,7 +555,9 @@ void groove_screen_control(void) {
         if (c.encoders[4]) { int n = pt->steps + c.encoders[4]; pt->steps = (uint8_t)(n < 1 ? 1 : n > 16 ? 16 : n); if (pt->next >= pt->steps) pt->next = 0; state_dirty = 1; }   /* KNOB3: pattern length */
         if (c.encoders[5]) { int t = pt->tempo + c.encoders[5] * (c.encoders[5] < -2 || c.encoders[5] > 2 ? 3 : 1); pt->tempo = (uint16_t)(t < 40 ? 40 : t > 240 ? 240 : t); state_dirty = 1; }   /* KNOB4: tempo */
     } else
-    for (unsigned i = 0; i < 4; ++i) if (c.encoders[2 + i]) { acc_now = now; edit_param(i, c.encoders[2 + i]); state_dirty = 1; }
+    for (unsigned i = 0; i < 4; ++i) if (c.encoders[2 + i]) {
+        acc_now = now; edit_param(i, c.encoders[2 + i]); state_dirty = 1;
+    }
     if (page_i == PAGE_STEPS) { const int ph = ms1_app_seq_step(timbre); if (ph != led_play_prev) { led_play_prev = ph; state_dirty = 1; } }   /* the playing step is shown on the screen: redraw when it moves */
     if (rec_on && page_i != PAGE_PAT) { rec_on = 0; state_dirty = 1; }   /* record mode ends when the pattern page is left */
     {   /* the playing step moves on its own: redraw when it changes (on the pattern page) or when the pattern starts / stops (PAT in the bottom bar) */
@@ -585,7 +589,7 @@ void groove_screen_control(void) {
     if (shown_notice != last_notice) { last_notice = shown_notice; state_dirty = 1; }
     if (splash_on) {
         if (!splash_t0) splash_t0 = now ? now : 1U;
-        if (!dirty_rows) {   /* one splash frame per full repaint: all bands are drawn from the same time */
+        if (!dirty_rows) {   paint_idle = 1;   /* one splash frame per full repaint: all bands are drawn from the same time */
             splash_ms = now - splash_t0;
             if (splash_ms >= MS1_SPLASH_MS || ((pressed & 0x3FFFU) || keys_down)) { splash_on = 0; rebuild(now); dirty_rows = 0x7FFF; state_dirty = 0; }
             else dirty_rows = (splash_ms >= 250U && splash_ms < 700U) || splash_ms > MS1_SPLASH_MS - 170U ? 0x7FFFU : (splash_ms < 1050U ? 0x07F8U : 0U);   /* bands 3..10 hold the wave; the text bands only change while it fades; nothing is redrawn while the finished picture stays */
