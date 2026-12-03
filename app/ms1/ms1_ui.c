@@ -1,6 +1,6 @@
 /* MS-1 front panel: 240x240 text display, encoders, buttons and keys.  Written for this project.
  * Layout from the measured controls (ms1_controls.py):
- *   SELECT program +-1   PRESETS bank +-16   ALGORITHM page   KNOB1-4 the four parameters on screen   MASTER output level
+ *   SELECT program +-1   PRESETS bank +-16 (the step cursor on the SEQ step editor and pattern pages)   ALGORITHM page   KNOB1-4 the four parameters on screen   MASTER output level
  *   EDIT filter/osc  ENV filter/amp EG  LFO  FX delay-mod/EQ  (press again for the next page)  SEL timbre 1/2  HOME page 1
  *   SAVE store (press twice)  OCT-/OCT+  PLAY/STOP all notes off   ARP / SEQ short press on/off, hold 0.5 s for their settings pages  GLO system/global pages  REC unassigned   keys F3..G5 */
 #include "ms1_app.h"
@@ -17,7 +17,7 @@ enum { ROWS = 15, CELL_H = 16 };   /* the screen is sent as 15 bands of 16 rows 
 #define COL_GREEN 0x07E0
 #define COL_GREY 0xAD55
 
-#define MS1_SHOWN_VERSION "1.1.1"
+#define MS1_SHOWN_VERSION "1.1.2"
 static uint16_t dirty_rows;
 static uint8_t splash_on; static uint32_t splash_t0, splash_ms;   /* power-up splash, about 1.5 s; any button or key skips it */
 static uint16_t band[FM1_SCREEN_WIDTH * CELL_H] __attribute__((aligned(32)));
@@ -111,22 +111,20 @@ static const struct page { const char *title; const struct param *p; unsigned n;
     {"PATTERN", 0, 0},
 };
 /* Keyboard layout (measured): the 27 keys are a chromatic F3..G5, so the 16 lower "white" keys are indices 0,2,4,6,7,9,11,12,14,16,18,19,21,23,24,26 and the 11 upper "black" keys are the rest. */
-static const uint8_t white_key[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26};
 static const char *const prog_actions[3] = {"STORE TO", "DELETE", "INIT"};
 static const char name_chars[] = " !#%()*+-./0123456789:<=>?ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 static unsigned name_pos, dest_slot, prog_action;
 static uint8_t last_pat_note = 60;   /* pitch the next OCT+ (record mode) adds: the note entered or edited last */
 static uint8_t rec_on;   /* pattern record mode: holding REC switches it on and off; while on, keys enter notes, OCT- deletes the note on the cursor step and moves on, OCT+ adds one (red PAT); it ends when the page is left */
 static unsigned roll_base = 48;   /* pattern roll: lowest note shown (a C), scrolls by octaves to follow the note being edited */
-static unsigned sel_pat, sel_step, sel_lane, led_sel_prev = 99, led_page_prev;
-static int led_play_prev = -3;
+static unsigned sel_pat, sel_step, sel_lane;
+static int led_play_prev = -3, pat_led = -1;   /* pat_led: the key lit for the sounding pattern note */
 static void roll_follow(unsigned n) {   /* scroll the roll by whole octaves until note n is inside the two shown octaves */
     if (!n) return;
     if (n < roll_base) roll_base = n / 12U * 12U;
     else if (n > roll_base + 23U) roll_base = n / 12U * 12U - 12U;
     if (roll_base < 36U) roll_base = 36U; else if (roll_base > 96U) roll_base = 96U;
 }
-static int step_of_key(unsigned key) { for (unsigned i = 0; i < 16; ++i) if (white_key[i] == key) return (int)i; return -1; }
 static const char *const mode_names[4] = {"SINGLE", "SPLIT", "LAYER", "VOCODR"};
 
 static unsigned page_i = 3, timbre, octave_shift = 2;   /* 2 = centre of 0..4 */
@@ -386,7 +384,6 @@ void groove_screen_control(void) {
     if (groove_master_update(c.knob)) state_dirty = 1;
     uint32_t pressed = c.buttons & ~prev_buttons, keys_down = c.keys & ~prev_keys, keys_up = ~c.keys & prev_keys;
     for (unsigned k = 0; k < 27; ++k) {
-        if ((keys_down & (1U << k)) && page_i == PAGE_STEPS && step_of_key(k) >= 0) { sel_step = (unsigned)step_of_key(k); state_dirty = 1; continue; }
         if ((keys_down & (1U << k)) && page_i == PAGE_PAT && rec_on) {   /* record mode step entry: the key's note goes into the selected step (and sounds), then the cursor moves on */
             const int pn = 53 + (int)k + ((int)octave_shift - 2) * 12;
             if (pn > 0 && pn < 128) { struct ms1_pat *kp = ms1_app_pat(); if (!kp->note[sel_pat & 15]) kp->len[sel_pat & 15] = 1; kp->note[sel_pat & 15] = (uint8_t)pn; last_pat_note = (uint8_t)pn; roll_follow((unsigned)pn); sel_pat = (sel_pat + 1U) & 15U; roll_follow(ms1_app_pat()->note[sel_pat]); }
@@ -490,14 +487,21 @@ void groove_screen_control(void) {
         if (ps_on && (c.buttons & (1U << 12)) && !ps_hold && (int32_t)(now - ps_t - HOLD_MS) >= 0) { ps_hold = 1; ms1_app_all_off(); ms1_app_notify("ALL NOTES OFF"); state_dirty = 1; }
         if (ps_on && (~c.buttons & prev_buttons & (1U << 12))) { ps_on = 0; if (!ps_hold) { ms1_app_pat_toggle(now); ms1_app_notify(ms1_app_pat()->run ? "PATTERN ON" : "PATTERN OFF"); state_dirty = 1; } }
     }
-    /* Encoders: 0 SELECT (program)  6 PRESETS (bank, 16 programs)  1 ALGORITHM (page)  2..5 KNOB1..4 (parameters) */
-    if (c.encoders[0] || c.encoders[6]) {
-        int s = ms1_app_slot() < 0 ? 0 : ms1_app_slot();
-        s = (s + c.encoders[0] + 16 * c.encoders[6]) & 127;
-        ms1_app_select((unsigned)s); state_dirty = 1;
+    /* Encoders: 0 SELECT (program)  6 PRESETS (bank, 16 programs; the step cursor on the step editor and pattern pages)  1 ALGORITHM (page)  2..5 KNOB1..4 (parameters) */
+    {
+        const int cursor_page = page_i == PAGE_STEPS || page_i == PAGE_PAT, bank = cursor_page ? 0 : c.encoders[6];
+        if (c.encoders[0] || bank) {
+            int s = ms1_app_slot() < 0 ? 0 : ms1_app_slot();
+            s = (s + c.encoders[0] + 16 * bank) & 127;
+            ms1_app_select((unsigned)s); state_dirty = 1;
+        }
+        if (cursor_page && c.encoders[6]) {
+            if (page_i == PAGE_STEPS) sel_step = (unsigned)((int)sel_step + c.encoders[6]) & 15U;
+            else { sel_pat = (unsigned)((int)sel_pat + c.encoders[6]) & 15U; roll_follow(ms1_app_pat()->note[sel_pat]); }
+            state_dirty = 1;
+        }
     }
-    if (c.encoders[1] && page_i == PAGE_PAT) { sel_pat = (sel_pat + 16U + (unsigned)(c.encoders[1] > 0 ? 1 : -1)) & 15U; roll_follow(ms1_app_pat()->note[sel_pat]); state_dirty = 1; }   /* ALGORITHM on the pattern page: move the cursor */
-    else if (c.encoders[1]) {   /* ALGORITHM: steps through the pages of the current group only (EDIT, ENV, LFO, FX, ARP, SEQ, GLO, SAVE, VOICE) */
+    if (c.encoders[1]) {   /* ALGORITHM: steps through the pages of the current group only (EDIT, ENV, LFO, FX, ARP, SEQ, GLO, SAVE, VOICE) */
         unsigned first, count; page_group(page_i, &first, &count);
         int pg = (int)(page_i - first) + (c.encoders[1] > 0 ? 1 : -1);
         page_i = first + (unsigned)((pg + (int)count) % (int)count); state_dirty = 1;
@@ -550,16 +554,7 @@ void groove_screen_control(void) {
         if (c.encoders[5]) { int t = pt->tempo + c.encoders[5] * (c.encoders[5] < -2 || c.encoders[5] > 2 ? 3 : 1); pt->tempo = (uint16_t)(t < 40 ? 40 : t > 240 ? 240 : t); state_dirty = 1; }   /* KNOB4: tempo */
     } else
     for (unsigned i = 0; i < 4; ++i) if (c.encoders[2 + i]) { acc_now = now; edit_param(i, c.encoders[2 + i]); state_dirty = 1; }
-    {   /* step LEDs: the playing step lights (as on the real unit); with the sequence off, the selected step */
-        const int ph = page_i == PAGE_STEPS ? ms1_app_seq_step(timbre) : -2;
-        if ((page_i == PAGE_STEPS) != (led_page_prev == PAGE_STEPS) || (page_i == PAGE_STEPS && (led_sel_prev != sel_step || ph != led_play_prev))) {
-            for (unsigned i = 0; i < 16; ++i) fm1_led_set(14 + white_key[i], page_i == PAGE_STEPS && (i == sel_step || (int)i == ph));   /* the selected step stays lit; the step playing now lights as well */
-            led_sel_prev = sel_step;
-            if (ph != led_play_prev) state_dirty = 1;
-            led_play_prev = ph;
-        }
-    }
-    led_page_prev = page_i;
+    if (page_i == PAGE_STEPS) { const int ph = ms1_app_seq_step(timbre); if (ph != led_play_prev) { led_play_prev = ph; state_dirty = 1; } }   /* the playing step is shown on the screen: redraw when it moves */
     if (rec_on && page_i != PAGE_PAT) { rec_on = 0; state_dirty = 1; }   /* record mode ends when the pattern page is left */
     {   /* the playing step moves on its own: redraw when it changes (on the pattern page) or when the pattern starts / stops (PAT in the bottom bar) */
         static int8_t pl_prev = -9; static uint8_t run_prev;
@@ -569,6 +564,13 @@ void groove_screen_control(void) {
     }
     prev_buttons = c.buttons; prev_keys = c.keys;
     ms1_app_poll(now);
+    {   /* the key of the pattern note that is sounding lights as if it were pressed (notes outside the 27 keys have none); a key held by hand stays lit */
+        const struct ms1_pat *lp = ms1_app_pat();
+        const int pk = lp->sounding ? (int)lp->curNote - 53 - ((int)octave_shift - 2) * 12 : -1, lk = pk >= 0 && pk < 27 ? pk : -1;
+        if (lk != pat_led && pat_led >= 0 && !((c.keys >> pat_led) & 1U)) fm1_led_set(14 + (unsigned)pat_led, 0);
+        if (lk >= 0) fm1_led_set(14 + (unsigned)lk, 1);   /* asserted every cycle: OCT-/OCT+ and key releases clear the key LEDs */
+        pat_led = lk;
+    }
     if (now - last_stats >= 250U) {
         struct fm1_audio_stats st; fm1_audio_stats_read(&st);
         uint32_t clk = fm1_device_clock(), block = clk ? (uint32_t)((uint64_t)clk * FM1_BLOCK_FRAMES / 44118U) : 0;

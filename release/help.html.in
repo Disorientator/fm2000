@@ -43,7 +43,7 @@ footer{margin-top:36px;padding-top:18px;border-top:1px solid var(--line);color:v
 <div class="card"><ol>
 <li>Install the firmware with the <a href="./">installer page</a>. The firmware comes without factory sounds.</li>
 <li>Load sounds: open the <a href="bank.html">bank uploader</a> and load the 64 included presets into locations A01 to D16, or send a Korg MS2000 bank file (<code>.syx</code>) that you own.</li>
-<li>Choose a program with the <b>SELECT</b> knob (one program per click). The <b>PRESETS</b> knob jumps 16 programs at a time, which is one bank (A to H, 16 programs each).</li>
+<li>Choose a program with the <b>SELECT</b> knob (one program per click). The <b>PRESETS</b> knob jumps 16 programs at a time, which is one bank (A to H, 16 programs each). On the sequencer step editor and the Pattern page it moves the step cursor instead.</li>
 <li>Play the keys. <b>OCT+</b> shifts the keyboard up and <b>OCT-</b> brings it back down.</li>
 <li>Turn <b>KNOB 1&ndash;4</b> to edit the four values shown on screen. Press <b>SAVE</b> twice to store the change (see Saving programs).</li>
 </ol></div>
@@ -60,7 +60,7 @@ footer{margin-top:36px;padding-top:18px;border-top:1px solid var(--line);color:v
 <div class="card tablewrap"><table>
 <tr><th>Control</th><th>Short press</th><th>Hold (about 0.5 s)</th></tr>
 <tr><td>SELECT knob</td><td>Next / previous program</td><td>&ndash;</td></tr>
-<tr><td>PRESETS knob</td><td>Jump 16 programs (one bank)</td><td>&ndash;</td></tr>
+<tr><td>PRESETS knob</td><td>Jump 16 programs (one bank). On the sequencer step editor and the Pattern page: move the step cursor</td><td>&ndash;</td></tr>
 <tr><td>ALGORITHM knob</td><td>Next / previous page within the current group</td><td>&ndash;</td></tr>
 <tr><td>KNOB 1&ndash;4</td><td>Change the four values on the page. Quick turns speed up: the faster you turn, the bigger the steps.</td><td>&ndash;</td></tr>
 <tr><td>EDIT</td><td>Step through the sound pages: Oscillator 1, Oscillator 2, Mixer/Porta, Filter, Key/Velocity, Amp</td><td>Virtual patches 1&ndash;4</td></tr>
@@ -115,15 +115,16 @@ footer{margin-top:36px;padding-top:18px;border-top:1px solid var(--line);color:v
 <div class="card"><ul>
 <li>Press <b>ARP</b> to switch the arpeggiator on, then hold notes. Hold <b>ARP</b> for its settings, and either use the <b>ALGORITHM</b> knob or hold it again for the other page(s).</li>
 <li>Press <b>SEQ</b> to switch the three-lane, 16-step motion sequencer on. Hold <b>SEQ</b> for its settings, and either use the <b>ALGORITHM</b> knob or hold it again for the other page(s). The third page is the <b>step editor</b>.</li>
-<li>In the step editor, the &ldquo;white&rdquo; note keys select steps 1 to 16 and the selected step stays lit. <b>KNOB 1</b> sets the value of the step, <b>KNOB 2</b> picks the lane, <b>KNOB 3</b> switches smoothing on and off, and <b>KNOB 4</b> chooses which knob the lane moves.</li>
+<li>In the step editor, the <b>PRESETS</b> knob selects steps 1 to 16 (the keys play notes as usual); the step that is playing is shown on the screen only. <b>KNOB 1</b> sets the value of the step, <b>KNOB 2</b> picks the lane, <b>KNOB 3</b> switches smoothing on and off, and <b>KNOB 4</b> chooses which knob the lane moves.</li>
 <li>With the clock set to <b>External</b> or <b>Auto</b> in the global settings, the arpeggiator and the sequencer follow the incoming MIDI clock, and the sequencer stays locked to it.</li>
 </ul></div>
 
 <h2 id="pattern">Pattern player</h2>
 <div class="card"><ul>
 <li>The pattern player is for trying out a sound without holding keys. Press <b>REC</b> to open the Pattern page, which shows a 16-step note roll (two octaves; it scrolls by an octave when the note you are editing leaves the view). The pattern starts empty.</li>
-<li>The <b>ALGORITHM</b> knob moves the cursor along the steps. <b>KNOB 1</b> sets the note of the cursor step (turn down past the lowest note for a rest). <b>KNOB 2</b> sets the length of that note in steps: a note lasts until its length, the next note or the end of the pattern, so a long note shows as a longer bar (on a rest it shows &ldquo;--&rdquo;). <b>KNOB 3</b> sets the pattern length (1 to 16 steps) and <b>KNOB 4</b> the tempo (40 to 240 BPM; the pattern does not follow MIDI clock).</li>
+<li>The <b>PRESETS</b> knob moves the cursor along the steps. <b>KNOB 1</b> sets the note of the cursor step (turn down past the lowest note for a rest). <b>KNOB 2</b> sets the length of that note in steps: a note lasts until its length, the next note or the end of the pattern, so a long note shows as a longer bar (on a rest it shows &ldquo;--&rdquo;). <b>KNOB 3</b> sets the pattern length (1 to 16 steps) and <b>KNOB 4</b> the tempo (40 to 240 BPM; the pattern does not follow MIDI clock).</li>
 <li><b>PLAY/STOP:</b> a short press starts or stops the pattern. Holding it (half a second) switches all playing notes off. The pattern keeps playing while you edit other pages or change programs, and it plays through the arpeggiator if that is on. Notes from the keys or MIDI IN play along with it.</li>
+<li><b>Key lights:</b> while the pattern plays, the key of each sounding pattern note lights up, as if you were pressing it. Notes outside the keyboard&rsquo;s current octave range have no key to light (change the octave with OCT-/OCT+ to bring them into range). With the arpeggiator on, the keys show the pattern notes, not the arpeggio.</li>
 <li><b>Entering notes:</b> keys only play notes, unless record mode is on. Hold <b>REC</b> for half a second to switch record mode on or off; <b>PAT</b> turns red while it is on. In record mode, pressing a key puts its note into the cursor step and moves on. <b>OCT-</b> deletes the note on the cursor step and moves to the next step (so repeated clicks clear a run of steps). <b>OCT+</b> inserts a note there (the pitch you used last) if the step is empty, and moves to the next step (a step that already has a note keeps it). Outside record mode OCT-/OCT+ change the keyboard octave as usual. Record mode ends when you leave the page.</li>
 <li><b>Saving the pattern:</b> there is one pattern for the whole unit. It is stored separately from the programs and is not part of a <code>.syx</code> export. By default it is saved automatically about a second after you stop editing (not while it is playing; it is written once you stop it) and it is loaded again at power-on. A star after PATTERN (<b>PATTERN *</b>) means the pattern has changes that are not stored yet.</li>
 <li><b>SAVE on the Pattern page</b> stores the pattern (press it twice; it also works while the pattern plays). On every other page SAVE still stores the program.</li>

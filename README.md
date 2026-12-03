@@ -40,7 +40,7 @@ The pages need a Chromium-based browser (Chrome or Edge) over HTTPS, because the
 - Two-page arpeggiator with tempo, type, range, gate, resolution, swing, latch and target.
 - 16-step, 3-lane motion sequencer with a step editor and smoothing.
 - Both follow the incoming MIDI clock (Internal, External or Auto).
-- Pattern player (REC): a 16-step note roll for auditioning a patch without holding keys. Step entry from the keys, per-step note length, pattern length and tempo (internal tempo only). The pattern starts empty and is saved automatically by default (a moment after you stop editing, and only while it is not playing), so it is still there after a power cycle. SAVE on the pattern page stores it on demand (press twice), and the second GLO page can switch auto-save to Manual. It is stored separately from the programs.
+- Pattern player (REC): a 16-step note roll for auditioning a patch without holding keys. The keys light up for each sounding pattern note. Step entry from the keys, per-step note length, pattern length and tempo (internal tempo only). The pattern starts empty and is saved automatically by default (a moment after you stop editing, and only while it is not playing), so it is still there after a power cycle. SAVE on the pattern page stores it on demand (press twice), and the second GLO page can switch auto-save to Manual. It is stored separately from the programs.
 
 **Programs and MIDI**
 - 128 programs stored in flash, with rename, store-to, delete and init. Quick save is press SAVE twice.
@@ -57,7 +57,7 @@ The pages need a Chromium-based browser (Chrome or Edge) over HTTPS, because the
 2. Copy this project's files over it and run `powershell -ExecutionPolicy Bypass -File Install-MS1.ps1 -Sdk C:\path\to\fm1_open`. This moves the old application files to `app-groove-backup\`; nothing is deleted.
 3. Build from the `sdk` folder: `.\Build.ps1 -FirmwareOnly -Toolchain 'C:\JL\pi32'`.
 4. Run `.\Preflight-MS1.ps1`, and read `docs\MS1-SAFE-FLASHING.md` before flashing. It explains the routine, safe mode (`Set-MS1-Features.ps1`) and how to recover a unit that will not boot.
-5. Build the release site (flasher, bank uploader, patch export, help) with `.\Make-MS1-Release.ps1 -ProductName 'FM-2000' -Version '1.1.1' -SiteUrl 'https://fm2000.disorientator.workers.dev'`. The output is in `build\ms1-release`, ready for any static host.
+5. Build the release site (flasher, bank uploader, patch export, help) with `.\Make-MS1-Release.ps1 -ProductName 'FM-2000' -Version '1.1.2' -SiteUrl 'https://fm2000.disorientator.workers.dev'`. The output is in `build\ms1-release`, ready for any static host.
 
 FM-2000 is the product name; the source uses the internal codename "MS1" (`app/ms1/`, `Make-MS1-Release.ps1`, and the `MS1` SysEx ID).
 
