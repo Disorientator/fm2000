@@ -48,7 +48,7 @@ MS1_SZ static void roll(struct gfx *g, const struct view *v) {
     if (v->sv[i] >= 0) gfx_rect(g, x + 2, y0 + (23 - v->sv[i]) * rh, v->plen[i] * w - 3, rh - 1, (v->splay >= i && v->splay < i + v->plen[i]) ? RGB(0, 255, 0) : C_NUM);
   }
   gfx_frame(g, x0, 54, 16 * w, 101, RGB(90, 90, 90));
-  gfx_frame(g, x0 + v->sstep * w, 55, w + 1, 99, C_TXT);   /* cursor */
+  if (v->sstep >= 0) gfx_frame(g, x0 + v->sstep * w, 55, w + 1, 99, C_TXT);   /* cursor (not on this page: none) */
 }
 MS1_SZ static void name(struct gfx *g, const struct view *v) {
   const int cw = 18, x0 = 12;

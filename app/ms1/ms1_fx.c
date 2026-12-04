@@ -95,11 +95,14 @@ MS1_AUDIO_CODE void ms1_fx_set(struct ms1_fx *f, const struct ms1_fxparam *p, ui
   if (half != f->dHalf) { f->dHalf = half; f->dPhase = 0; f->dCur[0] = f->dTgt[0]; f->dCur[1] = f->dTgt[1]; f->dAcc[0] = f->dAcc[1] = f->dPrevT[0] = f->dPrevT[1] = 0.f; }
 }
 
-static MS1_INLINE float biq(struct ms1_biq *q, int ch, float x) {
-  float y = q->b0 * x + q->z1[ch];
-  q->z1[ch] = q->b1 * x - q->a1 * y + q->z2[ch];
-  q->z2[ch] = q->b2 * x - q->a2 * y;
-  return y;
+static MS1_AUDIO_CODE void biq_run(struct ms1_biq *q, float *L, float *R, int n) {   /* the same arithmetic as biq() on both channels, with the filter state kept in registers across the block */
+  const float b0 = q->b0, b1 = q->b1, b2 = q->b2, a1 = q->a1, a2 = q->a2;
+  float lz1 = q->z1[0], lz2 = q->z2[0], rz1 = q->z1[1], rz2 = q->z2[1];
+  for (int i = 0; i < n; i++) {
+    float x = L[i], y = b0 * x + lz1; lz1 = b1 * x - a1 * y + lz2; lz2 = b2 * x - a2 * y; L[i] = y;
+    x = R[i]; y = b0 * x + rz1; rz1 = b1 * x - a1 * y + rz2; rz2 = b2 * x - a2 * y; R[i] = y;
+  }
+  q->z1[0] = lz1; q->z2[0] = lz2; q->z1[1] = rz1; q->z2[1] = rz2;
 }
 static MS1_INLINE float tap(const float *buf, uint32_t w, float d) {
   float pos = (float)w - d; if (pos < 0.f) pos += (float)MS1_MFX_LEN;
@@ -208,7 +211,7 @@ MS1_AUDIO_CODE void ms1_fx_process(struct ms1_fx *f, float *L, float *R, int n) 
   if (f->cal.enable < 0.5f || !f->db[0]) return;
   if (f->mfxOn) mod_fx(f, L, R, n);
   if (f->dlyOn) delay_fx(f, L, R, n);
-  if (f->eqLo) for (int i = 0; i < n; i++) { L[i] = biq(&f->lo, 0, L[i]); R[i] = biq(&f->lo, 1, R[i]); }
-  if (f->eqHi) for (int i = 0; i < n; i++) { L[i] = biq(&f->hi, 0, L[i]); R[i] = biq(&f->hi, 1, R[i]); }
+  if (f->eqLo) biq_run(&f->lo, L, R, n);
+  if (f->eqHi) biq_run(&f->hi, L, R, n);
   if (fx_bad(L, R, n)) fx_recover(f, L, R, n);
 }

@@ -48,3 +48,9 @@ void fm1_led_set(unsigned key, int on)
 {
     fm1_led_key(key, on);
 }
+
+/* FM-2000: LED brightness, 0 (off) .. 8 (full).  fm1_led_set(key, 1) is the same as level 8. */
+void fm1_led_level(unsigned key, unsigned level)
+{
+    fm1_led_pwm_key(key, level);
+}

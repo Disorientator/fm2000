@@ -18,7 +18,7 @@ enum { ROWS = 15, CELL_H = 16 };   /* the screen is sent as 15 bands of 16 rows 
 #define COL_GREEN 0x07E0
 #define COL_GREY 0xAD55
 
-#define MS1_SHOWN_VERSION "1.1.4"
+#define MS1_SHOWN_VERSION "1.1.5"
 static uint16_t dirty_rows;
 static uint8_t splash_on; static uint32_t splash_t0, splash_ms;   /* power-up splash, about 1.5 s; any button or key skips it */
 static uint16_t band[FM1_SCREEN_WIDTH * CELL_H] __attribute__((aligned(32)));
@@ -52,7 +52,7 @@ static const char *const on_off[2] = {"OFF", "ON"};
 #define PAGE_MODE 22     /* hold SEL: program mode (single/split/layer), voice split, split point */
 #define PAGE_VOICE 23    /* then voice assign / trigger / priority / unison detune, and tune / bend / transpose / vibrato (24) */
 #define PAGE_VPATCH 25   /* hold EDIT: virtual patches 1-4 (25-28) */
-#define PAGE_PAT 29      /* REC: the pattern player (a 16-step note roll for auditioning a patch) */
+#define PAGE_PAT 29      /* REC: the pattern player (a note roll of up to 64 steps for auditioning a patch) */
 #define PAGE_PATH 30     /* hold GLO: the signal path, 30 = audio path, 31 = modulation (ALGORITHM switches) */
 #define NPAGES 32
 #define PAGE_NAME 20     /* hold SAVE: program name editor */
@@ -129,6 +129,12 @@ MS1_SZ static void roll_follow(unsigned n) {   /* scroll the roll by whole octav
     if (n < roll_base) roll_base = n / 12U * 12U;
     else if (n > roll_base + 23U) roll_base = n / 12U * 12U - 12U;
     if (roll_base < 36U) roll_base = 36U; else if (roll_base > 96U) roll_base = 96U;
+}
+static uint32_t pat_hold;   /* until this time the roll stays on the cursor's page; after it a running pattern's roll follows the playing step */
+MS1_SZ static unsigned pat_span(void) { return ((unsigned)ms1_app_pat()->steps + 15U) & ~15U; }   /* the cursor runs over whole pages of 16 steps */
+MS1_SZ static void pat_goto(int to, uint32_t now) {   /* move the cursor (wrapping over the pages) and keep the roll on it for a while */
+    const int n = (int)pat_span(); to %= n; if (to < 0) to += n;
+    sel_pat = (unsigned)to; pat_hold = now + 3000U; roll_follow(ms1_app_pat()->note[sel_pat]);
 }
 static const char *const mode_names[4] = {"SINGLE", "SPLIT", "LAYER", "VOCODR"};
 
@@ -227,16 +233,17 @@ MS1_SZ static void gfx_custom(struct view *v, const uint8_t *p, const uint8_t *t
         v->k[3].label = "Target"; v->k[3].is_name = 1; { const unsigned ti = q[0] > 30 ? 0U : q[0]; v->k[3].v = (float)ti / 30.f; strncpy(v->k[3].text, lane_targets[ti], sizeof v->k[3].text - 1); nice(v->k[3].text); }
     } else if (page_i == PAGE_PAT) {
         const struct ms1_pat *pt = ms1_app_pat();
-        if (ms1_app_pat_modified()) strcpy(v->title, "PATTERN *");   /* not stored yet */
-        const int base = (int)roll_base, n = pt->note[sel_pat & 15];
-        v->kind = 4; v->sstep = (int)sel_pat; v->splay = pt->run ? pt->play : -1;
-        for (unsigned k = 0; k < 16; ++k) { const int nk = pt->note[k], r = nk - base; v->sv[k] = (int8_t)(k >= pt->steps ? -2 : !nk ? -1 : r < 0 ? 0 : r > 23 ? 23 : r); v->plen[k] = (uint8_t)(nk && k < pt->steps ? ms1_pat_len(pt, k) : 1); }
+        const int base = (int)roll_base, n = pt->note[sel_pat & 63];
+        const unsigned pg = (pt->run && pt->play >= 0 && (int32_t)(now - pat_hold) >= 0 ? (unsigned)pt->play : sel_pat) >> 4, first = pg << 4;   /* the page of 16 steps shown */
+        { char *t = v->title; strcpy(t, "PATTERN"); t += 7; if (pt->steps > 16) { *t++ = ' '; t = num(t, (int)pg + 1, 0, 0); *t++ = '/'; t = num(t, (int)pat_span() >> 4, 0, 0); } if (ms1_app_pat_modified()) { *t++ = ' '; *t++ = '*'; } *t = 0; }   /* "PATTERN 2/4 *": page, and not stored yet */
+        v->kind = 4; v->sstep = sel_pat >> 4 == pg ? (int)(sel_pat - first) : -1; v->splay = pt->run && pt->play >= (int)first && pt->play < (int)first + 16 ? pt->play - (int)first : -1;
+        for (unsigned j = 0; j < 16; ++j) { const unsigned k = first + j; const int nk = pt->note[k], r = nk - base; v->sv[j] = (int8_t)(k >= pt->steps ? -2 : !nk ? -1 : r < 0 ? 0 : r > 23 ? 23 : r); v->plen[j] = (uint8_t)(nk && k < pt->steps ? ms1_pat_len(pt, k) : 1); }
         v->k[0].label = "Note";
         if (n) { o = note_name(v->k[0].text, n); *o = 0; v->k[0].v = (float)(n < base ? 0 : n - base > 23 ? 23 : n - base) / 23.f; }
         else strcpy(v->k[0].text, "--");
         v->k[1].label = "Length";   /* length of the note on the cursor step; "--" on a rest */
-        if (n) { const unsigned ln = ms1_pat_len(pt, sel_pat & 15); v->k[1].v = (float)(ln - 1U) / 15.f; o = num(v->k[1].text, (int)ln, 0, 0); *o = 0; } else strcpy(v->k[1].text, "--");
-        v->k[2].label = "Steps"; v->k[2].v = (float)(pt->steps - 1) / 15.f; o = v->k[2].text; o = num(o, pt->steps, 0, 0); *o = 0;
+        if (n) { const unsigned ln = ms1_pat_len(pt, sel_pat & 63); v->k[1].v = (float)(ln - 1U) / 63.f; o = num(v->k[1].text, (int)ln, 0, 0); *o = 0; } else strcpy(v->k[1].text, "--");
+        v->k[2].label = "Steps"; v->k[2].v = (float)(pt->steps - 1) / 63.f; o = v->k[2].text; o = num(o, pt->steps, 0, 0); *o = 0;
         v->k[3].label = "Tempo"; v->k[3].v = (float)(pt->tempo - 40) / 200.f; o = v->k[3].text; o = num(o, pt->tempo, 0, 0); *o = 0;
     } else if (page_i == PAGE_SYSTEM) {
         v->kind = 1;
@@ -423,6 +430,28 @@ MS1_SZ static void page_group(unsigned p, unsigned *first, unsigned *count) {   
 MS1_SZ static void goto_page(unsigned first, unsigned count) {   /* button: jump to the group, press again for the next page in it */
     page_i = (page_i >= first && page_i + 1 < first + count) ? page_i + 1 : first; state_dirty = 1;
 }
+void fm1_led_level(unsigned key, unsigned level);   /* app/board/panel.c: 0 off .. 8 full (8 = fm1_led_set(key, 1)) */
+enum { LED_DIM = 1, LED_MID = 4, LED_FULL = 8 };   /* 12.5%, 50%, 100% */
+MS1_SZ static unsigned page_button(unsigned p) {   /* the button whose pages these are (index as in the button list below); 14 = none */
+    return p <= 5 ? 6U : p <= 7 ? 4U : p <= 9 ? 5U : p <= 12 ? 2U : p <= 14 ? 10U : p <= 17 ? 11U : p <= 19 ? 7U : p <= 21 ? 9U : p <= 24 ? 3U : p <= 28 ? 6U : p == PAGE_PAT ? 13U : 7U;
+}
+MS1_SZ static void button_leds(uint32_t now, uint32_t held) {   /* idle buttons dim; full for a button that is held, for the button of the page you are on (HOME on the filter page) and for an active function; REC blinks in record mode */
+    static uint8_t shown[14];   /* levels are never 0, so the first call writes them all */
+    uint8_t lv[14]; memset(lv, LED_DIM, sizeof lv);
+    const uint8_t *p = ms1_app_program();
+    lv[page_button(page_i)] = LED_FULL;
+    if (page_i == 3) lv[8] = LED_FULL;                           /* HOME: the filter page is home */
+    for (unsigned k = 0; k < 14; ++k) if ((held >> k) & 1U) lv[k] = LED_FULL;   /* held: lit at once (GLO, SEL and EDIT act on release) */
+    if (p[32] & 0x80) lv[10] = LED_FULL;                         /* arpeggiator on */
+    if (p[38 + 108 * timbre + 52] & 0x80) lv[11] = LED_FULL;     /* motion sequencer on */
+    if (ms1_app_pat()->run) lv[12] = LED_FULL;                   /* pattern running */
+    if (octave_shift != 2) {   /* octave shifted: one octave = half brightness, two octaves = full */
+        const unsigned k = octave_shift < 2, o = octave_shift == 1 || octave_shift == 3 ? LED_MID : LED_FULL;
+        if (o > lv[1 - k]) lv[1 - k] = o;
+    }
+    if (rec_on) lv[13] = (now >> 8) & 1U ? LED_FULL : LED_DIM;   /* record mode: blinks about twice a second */
+    for (unsigned k = 0; k < 14; ++k) if (lv[k] != shown[k]) { shown[k] = lv[k]; fm1_led_level(k, lv[k]); }
+}
 extern void ms1_keep_runtime(void);
 MS1_SZ void groove_screen_init(void) {
     ms1_keep_runtime();
@@ -447,7 +476,7 @@ MS1_SZ void groove_screen_control(void) {
     for (unsigned k = 0; k < 27; ++k) {
         if ((keys_down & (1U << k)) && page_i == PAGE_PAT && rec_on) {   /* record mode step entry: the key's note goes into the selected step (and sounds), then the cursor moves on */
             const int pn = 53 + (int)k + ((int)octave_shift - 2) * 12;
-            if (pn > 0 && pn < 128) { struct ms1_pat *kp = ms1_app_pat(); if (!kp->note[sel_pat & 15]) kp->len[sel_pat & 15] = 1; kp->note[sel_pat & 15] = (uint8_t)pn; last_pat_note = (uint8_t)pn; roll_follow((unsigned)pn); sel_pat = (sel_pat + 1U) & 15U; roll_follow(ms1_app_pat()->note[sel_pat]); }
+            if (pn > 0 && pn < 128) { struct ms1_pat *kp = ms1_app_pat(); if (!kp->note[sel_pat & 63]) kp->len[sel_pat & 63] = 1; kp->note[sel_pat & 63] = (uint8_t)pn; last_pat_note = (uint8_t)pn; roll_follow((unsigned)pn); pat_goto((int)sel_pat + 1, now); }
         }
         if (keys_down & (1U << k)) key_event(k, 1);
         if (keys_up & (1U << k)) key_event(k, 0);
@@ -534,9 +563,9 @@ MS1_SZ void groove_screen_control(void) {
         else { ms1_app_edit(name_pos, ' '); if (name_pos) --name_pos; }
         state_dirty = 1;
     } else if (page_i == PAGE_PAT && rec_on && (pressed & 3U)) {   /* record mode: OCT- deletes the note on the cursor step and moves to the next; OCT+ adds one (the last pitch used) if the step is empty and moves on. Outside record mode they change the octave */
-        struct ms1_pat *dp = ms1_app_pat(); const unsigned i = sel_pat & 15;
-        if (pressed & 1U) { dp->note[i] = 0; dp->len[i] = 1; sel_pat = (i + 1U) & 15U; roll_follow(dp->note[sel_pat]); }   /* delete and move on to the next step */
-        else { if (!dp->note[i]) { dp->note[i] = last_pat_note; dp->len[i] = 1; } roll_follow(dp->note[i]); sel_pat = (i + 1U) & 15U; roll_follow(dp->note[sel_pat]); }   /* add (an existing note stays) and move on */
+        struct ms1_pat *dp = ms1_app_pat(); const unsigned i = sel_pat & 63;
+        if (pressed & 1U) { dp->note[i] = 0; dp->len[i] = 1; pat_goto((int)i + 1, now); }   /* delete and move on to the next step */
+        else { if (!dp->note[i]) { dp->note[i] = last_pat_note; dp->len[i] = 1; } roll_follow(dp->note[i]); pat_goto((int)i + 1, now); }   /* add (an existing note stays) and move on */
         state_dirty = 1;
     } else
     if ((pressed & (1U << 0)) && octave_shift > 0) { for (unsigned k = 0; k < 27; ++k) key_event(k, 0); --octave_shift; state_dirty = 1; }
@@ -563,7 +592,7 @@ MS1_SZ void groove_screen_control(void) {
         }
         if (cursor_page && c.encoders[6]) {
             if (page_i == PAGE_STEPS) sel_step = (unsigned)((int)sel_step + c.encoders[6]) & 15U;
-            else { sel_pat = (unsigned)((int)sel_pat + c.encoders[6]) & 15U; roll_follow(ms1_app_pat()->note[sel_pat]); }
+            else pat_goto((int)sel_pat + c.encoders[6], now);
             state_dirty = 1;
         }
     }
@@ -606,17 +635,18 @@ MS1_SZ void groove_screen_control(void) {
         if (c.encoders[3]) { int v = (int)prog_action + (c.encoders[3] > 0 ? 1 : -1); prog_action = (unsigned)(v < 0 ? 2 : v > 2 ? 0 : v); armed_until = 0; state_dirty = 1; }
     } else if (page_i == PAGE_PAT) {
         struct ms1_pat *pt = ms1_app_pat();
+        if (c.encoders[2] || c.encoders[3] || c.encoders[4]) pat_hold = now + 3000U;
         if (c.encoders[2]) {   /* KNOB1: note of the selected step (down past the lowest note = rest); the roll scrolls to follow it */
-            uint8_t *nn = &pt->note[sel_pat & 15]; int n = *nn;
+            uint8_t *nn = &pt->note[sel_pat & 63]; int n = *nn;
             if (!n) n = c.encoders[2] > 0 ? (int)roll_base + 12 + c.encoders[2] - 1 : 0; else n += c.encoders[2];
-            if (!*nn) pt->len[sel_pat & 15] = 1;   /* a new note starts one step long */
+            if (!*nn) pt->len[sel_pat & 63] = 1;   /* a new note starts one step long */
             *nn = (uint8_t)(n < 36 ? 0 : n > 108 ? 108 : n); if (*nn) last_pat_note = *nn; roll_follow(*nn); state_dirty = 1;
         }
-        if (c.encoders[3] && pt->note[sel_pat & 15]) {   /* KNOB2: length of the note on the cursor step (nothing on a rest); it stops at the next note or the end of the pattern */
-            const unsigned i = sel_pat & 15, cur = ms1_pat_len(pt, i), mx = ms1_pat_maxlen(pt, i); int l = (int)cur + c.encoders[3];
+        if (c.encoders[3] && pt->note[sel_pat & 63]) {   /* KNOB2: length of the note on the cursor step (nothing on a rest); it stops at the next note or the end of the pattern */
+            const unsigned i = sel_pat & 63, cur = ms1_pat_len(pt, i), mx = ms1_pat_maxlen(pt, i); int l = (int)cur + c.encoders[3];
             pt->len[i] = (uint8_t)(l < 1 ? 1 : (unsigned)l > mx ? mx : l); state_dirty = 1;
         }
-        if (c.encoders[4]) { int n = pt->steps + c.encoders[4]; pt->steps = (uint8_t)(n < 1 ? 1 : n > 16 ? 16 : n); if (pt->next >= pt->steps) pt->next = 0; state_dirty = 1; }   /* KNOB3: pattern length */
+        if (c.encoders[4]) { int n = pt->steps + c.encoders[4]; pt->steps = (uint8_t)(n < 1 ? 1 : n > MS1_PAT_MAX ? MS1_PAT_MAX : n); if (pt->next >= pt->steps) pt->next = 0; if (sel_pat >= pat_span()) sel_pat = pat_span() - 1U; state_dirty = 1; }   /* KNOB3: pattern length */
         if (c.encoders[5]) { int t = pt->tempo + c.encoders[5] * (c.encoders[5] < -2 || c.encoders[5] > 2 ? 3 : 1); pt->tempo = (uint16_t)(t < 40 ? 40 : t > 240 ? 240 : t); state_dirty = 1; }   /* KNOB4: tempo */
     } else
     for (unsigned i = 0; i < 4; ++i) if (c.encoders[2 + i]) {
@@ -639,6 +669,7 @@ MS1_SZ void groove_screen_control(void) {
         if (lk >= 0) fm1_led_set(14 + (unsigned)lk, 1);   /* asserted every cycle: OCT-/OCT+ and key releases clear the key LEDs */
         pat_led = lk;
     }
+    if (!splash_on) button_leds(now, c.buttons);   /* all buttons stay at full brightness during the splash */
     if (now - last_stats >= 250U) {
         struct fm1_audio_stats st; fm1_audio_stats_read(&st);
         uint32_t clk = fm1_device_clock(), block = clk ? (uint32_t)((uint64_t)clk * FM1_BLOCK_FRAMES / 44118U) : 0;

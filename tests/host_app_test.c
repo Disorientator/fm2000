@@ -4,6 +4,7 @@
 #include <string.h>
 #include <math.h>
 #include "fm1.h"
+#include "board/fm1_ledpwm.h"
 #include "ms1_app.h"
 #include "ms1_synth.h"
 #include "ms1_store.h"
@@ -23,7 +24,8 @@ int fm1_midi_send_port(unsigned p, const uint8_t *m, size_t n) { (void)p; if (n 
 static struct fm1_controls ctl; static uint64_t leds;   /* 41 LEDs: 14 buttons, 27 keys */
 #define KEYLEDS ((uint32_t)((leds >> 14) & 0x7FFFFFF))
 void fm1_controls_init(void) {} void fm1_controls_read(struct fm1_controls *s) { *s = ctl; memset(ctl.encoders, 0, sizeof ctl.encoders); }
-void fm1_led_set(unsigned k, int on) { if (on) leds |= 1ull << (k & 63); else leds &= ~(1ull << (k & 63)); }
+static uint8_t lvl[41]; void fm1_led_level(unsigned k, unsigned l) { lvl[k % 41] = (uint8_t)l; }   /* button brightness 0..8 */
+void fm1_led_set(unsigned k, int on) { if (k < 14) lvl[k] = on ? 8 : 0; if (on) leds |= 1ull << (k & 63); else leds &= ~(1ull << (k & 63)); }
 void fm1_screen_init(void) {} void fm1_screen_fill(unsigned x, unsigned y, unsigned w, unsigned h, uint16_t c) { (void)x; (void)y; (void)w; (void)h; (void)c; }
 static int submits; static uint16_t screen[240][240];
 static int sublog[4096], nsub;
@@ -376,6 +378,58 @@ int main(int argc, char **argv) {
         ctl.buttons = 1u << 13; tick(300); ctl.buttons = 0; tick(3);                 /* record mode off */
         ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(3);                    /* HOME */
     }
+    /* long patterns: up to 64 steps, the cursor and the roll work on pages of 16, older 16-step records still load */
+    {
+        static struct ms1_pat P; static uint32_t ev[8][3]; static int nev; static uint32_t clk;
+        void rec(unsigned n, unsigned v) { if (nev < 8) { ev[nev][0] = clk; ev[nev][1] = n; ev[nev][2] = v; ++nev; } }
+        ms1_pat_init(&P); P.steps = 40; P.note[0] = 60; P.note[35] = 65; P.len[35] = 3; P.note[41] = 99;   /* a note beyond the length never plays */
+        CHECK(ms1_pat_len(&P, 35) == 3 && ms1_pat_len(&P, 0) == 1, "lengths in a long pattern (%u %u)", ms1_pat_len(&P, 35), ms1_pat_len(&P, 0));
+        ms1_pat_start(&P, 0); for (clk = 0; clk < 5100; ++clk) ms1_pat_tick(&P, clk, rec);
+        CHECK(nev == 6 && ev[2][1] == 65 && ev[2][2] == 100 && ev[2][0] >= 4373 && ev[2][0] <= 4378 && ev[3][2] == 0 && ev[3][0] >= 4695 && ev[3][0] <= 4705 && ev[4][1] == 60 && ev[4][0] >= 4998 && ev[4][0] <= 5002,
+              "a 40-step pattern plays step 36 at 4.4 s and loops at 5 s (%d events, %u %u %u)", nev, ev[2][0], ev[3][0], ev[4][0]);
+        static struct ms1_pat Q; static uint8_t rec_[MS1_PAT_BYTES];
+        ms1_pat_init(&P); P.steps = 50; P.tempo = 99; P.note[49] = 71; P.len[49] = 1; P.note[20] = 55; P.len[20] = 4; ms1_pat_pack(&P, rec_);
+        ms1_pat_init(&Q); CHECK(ms1_pat_unpack(&Q, rec_) == 0 && Q.steps == 50 && Q.tempo == 99 && Q.note[49] == 71 && Q.note[20] == 55 && Q.len[20] == 4 && Q.note[0] == 0, "a 50-step pattern is stored and loads back");
+        { uint8_t old[MS1_PAT_BYTES]; memset(old, 0xFF, sizeof old); memset(old, 0, 40); old[0] = 12; old[1] = 97; old[2] = 0; old[4 + 3] = 61; old[4 + 16 + 3] = 2; old[4 + 5] = 64;   /* a 40-byte record of the 16-step version */
+          ms1_pat_init(&Q); CHECK(ms1_pat_unpack(&Q, old) == 0 && Q.steps == 12 && Q.tempo == 97 && Q.note[3] == 61 && Q.len[3] == 2 && Q.note[5] == 64 && Q.note[16] == 0 && Q.len[16] == 1, "an older 16-step record still loads (steps %u, note %u, len %u)", Q.steps, Q.note[3], Q.len[3]);
+          old[0] = 20; CHECK(ms1_pat_unpack(&Q, old) != 0, "an older record cannot claim more than 16 steps");
+          old[0] = 65; old[3] = 1; CHECK(ms1_pat_unpack(&Q, old) != 0, "no more than 64 steps"); old[0] = 8; old[3] = 2; CHECK(ms1_pat_unpack(&Q, old) != 0, "an unknown format is refused"); }
+    }
+    {
+        struct ms1_pat *pt = ms1_app_pat();
+        ms1_app_pat_stop(); tick(5);
+        ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(3);                    /* HOME */
+        ctl.buttons = 1u << 13; tick(3); ctl.buttons = 0; tick(3);                   /* REC: the pattern page */
+        memset(pt->note, 0, sizeof pt->note); memset(pt->len, 1, sizeof pt->len); pt->steps = 16; pt->tempo = 120;
+        for (int i = 0; i < 70; ++i) { ctl.encoders[4] = 1; tick(1); } ctl.encoders[4] = 0; tick(1);
+        CHECK(pt->steps == 64, "the steps knob goes up to 64 (%u)", pt->steps);
+        for (int i = 0; i < 70; ++i) { ctl.encoders[4] = -1; tick(1); } ctl.encoders[4] = 0; tick(1);
+        CHECK(pt->steps == 1, "and down to 1 (%u)", pt->steps);
+        for (int i = 0; i < 40; ++i) { ctl.encoders[4] = 1; tick(1); } ctl.encoders[4] = 0; tick(1);
+        CHECK(pt->steps == 41, "40 steps up from 1 (%u)", pt->steps);
+        ctl.buttons = 1u << 13; tick(300); ctl.buttons = 0; tick(3);                 /* hold REC: record mode on */
+        ctl.encoders[6] = 64; tick(1); ctl.encoders[6] = 0; tick(1);                 /* a whole turn of 48 steps (3 pages) plus 16 */
+        ctl.keys = 1u << 20; tick(3); ctl.keys = 0; tick(3);
+        int c = -1; for (int k = 0; k < 64; ++k) if (pt->note[k]) c = k;
+        CHECK(c >= 0 && c < 48, "the cursor stays inside the 3 pages of a 41-step pattern (step %d)", c);
+        ctl.encoders[6] = 16; tick(1); ctl.encoders[6] = 0; tick(1);
+        ctl.keys = 1u << 22; tick(3); ctl.keys = 0; tick(3);
+        int d = -1; for (int k = 0; k < 64; ++k) if (pt->note[k] && k != c) d = k;
+        CHECK(d == (c + 1 + 16) % 48, "PRESETS moves the cursor by pages and wraps over 48 steps (%d then %d)", c, d);
+        ctl.buttons = 1u << 13; tick(300); ctl.buttons = 0; tick(3);                 /* record mode off */
+        /* the roll shows the page the cursor is on */
+        memset(pt->note, 0, sizeof pt->note); pt->steps = 40; pt->note[20] = 60;
+        ctl.encoders[6] = 48 - (int)(d + 1) % 48; tick(1); ctl.encoders[6] = 0; tick(1);   /* cursor to step 0 */
+        tick(400);
+#define COL4 ({ int n_ = 0; for (int y_ = 60; y_ < 150; ++y_) n_ += screen[y_][68] != screen[y_][154]; n_; })
+        const int first_page = COL4;
+        ctl.encoders[6] = 20; tick(1); ctl.encoders[6] = 0; tick(400);               /* cursor to step 20: the second page */
+        const int second_page = COL4;
+        CHECK(first_page == 0 && second_page > 0, "the roll shows page 1 with the cursor on step 1 and page 2 with the cursor on step 21 (%d %d)", first_page, second_page);
+        ctl.encoders[6] = 28; tick(1); ctl.encoders[6] = 0; tick(400);               /* wraps to step 0 of 48 (3 pages): step 48 = 0 */
+        CHECK(COL4 == 0, "the cursor wrapped back to the first page (%d)", COL4);
+        ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(3);                    /* HOME */
+    }
     /* step editor: the white keys play notes (they do not select steps), no key is lit for the selected or the playing step, PRESETS moves the step cursor */
     {
         ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(3);                    /* HOME */
@@ -491,6 +545,52 @@ int main(int argc, char **argv) {
             }
         }
         ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(40);
+    }
+    {   /* button LEDs: dim when idle, medium on the current page, full when a function is active, REC blinks in record mode */
+        static const char *const nm[14] = {"OCT-", "OCT+", "FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ", "PLAY", "REC"};
+        ms1_app_pat_stop(); ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(60);   /* HOME: filter page, EDIT group */
+        for (int k = 0; k < 14; ++k) CHECK(lvl[k] == (k == 6 || k == 8 ? 8 : 1), "button %s: level %d (EDIT and HOME full on the filter page, the rest dim)", nm[k], lvl[k]);
+        ctl.buttons = 1u << 4; tick(3); ctl.buttons = 0; tick(60);
+        CHECK(lvl[4] == 8 && lvl[6] == 1 && lvl[8] == 1, "ENV page: ENV full, EDIT and HOME dim (%d %d %d)", lvl[4], lvl[6], lvl[8]);
+        ctl.buttons = 1u << 2; tick(3); ctl.buttons = 0; tick(60); CHECK(lvl[2] == 8 && lvl[4] == 1, "FX page: FX full");
+        ctl.buttons = 1u << 7; tick(3); ctl.buttons = 0; tick(60); CHECK(lvl[7] == 8 && lvl[2] == 1, "GLO page: GLO full");
+        ctl.buttons = 1u << 7; tick(300); ctl.buttons = 0; tick(60); CHECK(lvl[7] == 8, "signal path pages belong to GLO (%d)", lvl[7]);
+        ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(60);
+        ctl.buttons = 1u << 10; tick(3); ctl.buttons = 0; tick(60); CHECK(lvl[10] == 8, "ARP on: full (%d)", lvl[10]);
+        ctl.buttons = 1u << 10; tick(3); ctl.buttons = 0; tick(60); CHECK(lvl[10] == 1, "ARP off: dim (%d)", lvl[10]);
+        ctl.buttons = 1u << 11; tick(3); ctl.buttons = 0; tick(60); CHECK(lvl[11] == 8, "SEQ on: full (%d)", lvl[11]);
+        ctl.buttons = 1u << 11; tick(3); ctl.buttons = 0; tick(60); CHECK(lvl[11] == 1, "SEQ off: dim (%d)", lvl[11]);
+        ctl.buttons = 1u << 12; tick(3); ctl.buttons = 0; tick(60); CHECK(lvl[12] == 8, "pattern running: PLAY/STOP full (%d)", lvl[12]);
+        ctl.buttons = 1u << 12; tick(3); ctl.buttons = 0; tick(60); CHECK(lvl[12] == 1, "pattern stopped: PLAY/STOP dim (%d)", lvl[12]);
+        ctl.buttons = 1u << 1; tick(3); ctl.buttons = 0; tick(60); CHECK(lvl[1] == 4 && lvl[0] == 1, "one octave up: OCT+ half (%d %d)", lvl[1], lvl[0]);
+        ctl.buttons = 1u << 1; tick(3); ctl.buttons = 0; tick(60); CHECK(lvl[1] == 8 && lvl[0] == 1, "two octaves up: OCT+ full (%d %d)", lvl[1], lvl[0]);
+        ctl.buttons = 1u << 0; tick(3); ctl.buttons = 0; tick(60); ctl.buttons = 1u << 0; tick(3); ctl.buttons = 0; tick(60); CHECK(lvl[1] == 1 && lvl[0] == 1, "octave back at centre: both dim (%d %d)", lvl[1], lvl[0]);
+        ctl.buttons = 1u << 0; tick(3); ctl.buttons = 0; tick(60); CHECK(lvl[0] == 4 && lvl[1] == 1, "one octave down: OCT- half (%d %d)", lvl[0], lvl[1]);
+        ctl.buttons = 1u << 0; tick(3); ctl.buttons = 0; tick(60); CHECK(lvl[0] == 8 && lvl[1] == 1, "two octaves down: OCT- full (%d %d)", lvl[0], lvl[1]);
+        ctl.buttons = 1u << 1; tick(3); ctl.buttons = 0; tick(60); ctl.buttons = 1u << 1; tick(3); ctl.buttons = 0; tick(60); CHECK(lvl[0] == 1 && lvl[1] == 1, "octave centred again");
+        ctl.buttons = 1u << 13; tick(300); ctl.buttons = 0; tick(10);                /* hold REC: record mode */
+        { int full = 0, dim = 0; for (int i = 0; i < 400; ++i) { tick(3); if (lvl[13] == 8) ++full; else if (lvl[13] == 1) ++dim; }
+          CHECK(full > 50 && dim > 50, "REC blinks in record mode (full %d, dim %d samples)", full, dim); }
+        ctl.buttons = 1u << 13; tick(300); ctl.buttons = 0; tick(10);                /* hold REC again: record mode off */
+        CHECK(lvl[13] == 8, "REC on the pattern page without record mode: full, steady (%d)", lvl[13]);
+        ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(60);
+        {   /* SEL, EDIT and GLO act when released: while one is held its LED is already full, before its page opens */
+            static const int held[3] = {3, 6, 7};
+            for (int q = 0; q < 3; ++q) { const int k = held[q];
+                CHECK(lvl[k] == 1 || k == 6, "%s starts dim or is the EDIT group button (%d)", nm[k], lvl[k]);
+                ctl.buttons = 1u << k; tick(30); CHECK(lvl[k] == 8, "button %s is full while it is held (%d)", nm[k], lvl[k]); ctl.buttons = 0; tick(60);
+                ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(60); }
+        }
+        /* the dimming table itself: a LED at level L is lit in exactly L of the 8 phases, other LEDs are not touched */
+        { static volatile uint8_t tab[FM1_LED_PHASES * FM1_LED_COLS]; memset((void *)tab, 0, sizeof tab);
+          fm1_ledpwm_set(tab, 3, 0x04, 3); fm1_ledpwm_set(tab, 3, 0x10, 8); fm1_ledpwm_set(tab, 5, 0x02, 1);
+          int c04 = 0, c10 = 0, c02 = 0, other = 0;
+          for (unsigned f = 0; f < 8; ++f) { const unsigned b = fm1_ledpwm_bits(tab, f, 3); c04 += (b & 4) != 0; c10 += (b & 0x10) != 0; c02 += (fm1_ledpwm_bits(tab, f, 5) & 2) != 0; other += fm1_ledpwm_bits(tab, f, 4) != 0; }
+          CHECK(c04 == 3 && c10 == 8 && c02 == 1 && !other, "ledpwm levels 3 / 8 / 1 light a LED in 3 / 8 / 1 of 8 phases (%d %d %d, other %d)", c04, c10, c02, other);
+          fm1_ledpwm_set(tab, 3, 0x04, 0); fm1_ledpwm_set(tab, 3, 0x10, 15);
+          int off = 0, full = 0; for (unsigned f = 0; f < 16; ++f) { off += (fm1_ledpwm_bits(tab, f, 3) & 4) != 0; full += (fm1_ledpwm_bits(tab, f, 3) & 0x10) != 0; }
+          CHECK(off == 0 && full == 16, "ledpwm level 0 turns a LED off, level above 8 stays full (%d %d)", off, full);
+          fm1_ledpwm_set(tab, 11, 1, 8); CHECK(fm1_ledpwm_bits(tab, 0, 10) == 0, "a column outside the matrix is ignored"); }
     }
     printf(fails ? "FAILED (%d)\n" : "all app tests passed\n", fails);
     return fails != 0;

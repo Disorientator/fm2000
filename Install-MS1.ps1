@@ -14,8 +14,10 @@ foreach ($f in 'fm_factory.c','fm_factory.inc','fm_library.c','fm_patch.h','inst
     Move-Item -LiteralPath (Join-Path $app $f) -Destination $backup
 }
 Copy-Item -LiteralPath (Join-Path $app 'board\audio.c') -Destination (Join-Path $backup 'audio.c')
+foreach ($f in 'fm1_input.h','panel.c') { Copy-Item -LiteralPath (Join-Path $app "board\$f") -Destination (Join-Path $backup $f) }   # LED brightness: two stock board files change
 Copy-Item -LiteralPath (Join-Path $here 'app\ms1') -Destination $app -Recurse
 Copy-Item -LiteralPath (Join-Path $here 'app\board\audio.c') -Destination (Join-Path $app 'board\audio.c') -Force
+foreach ($f in 'fm1_input.h','fm1_ledpwm.h','panel.c') { Copy-Item -LiteralPath (Join-Path $here "app\board\$f") -Destination (Join-Path $app "board\$f") -Force }
 Copy-Item -LiteralPath (Join-Path $here 'app\version.h') -Destination (Join-Path $app 'version.h')
 Copy-Item -LiteralPath (Join-Path $here 'app\midi_router.c') -Destination (Join-Path $app 'midi_router.c') -Force
 Write-Host "MS-1 installed. Build with:  build.bat --package   (output: build\...\*.fwsc)"

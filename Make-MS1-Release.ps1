@@ -4,7 +4,7 @@
 #
 # Run from the fm1_open folder after  sdk\Build.ps1 -FirmwareOnly :
 #     .\Make-MS1-Release.ps1                                   (test run with the placeholder name)
-#     .\Make-MS1-Release.ps1 -ProductName 'Name' -Version '1.1.4' -SiteUrl 'https://example.pages.dev'
+#     .\Make-MS1-Release.ps1 -ProductName 'Name' -Version '1.1.5' -SiteUrl 'https://example.pages.dev'
 # Output: build\ms1-release\
 #
 # -SiteUrl is optional.  With it the page links the source archive by its full HTTPS address; without it the
@@ -13,7 +13,7 @@
 [CmdletBinding()]
 param(
     [string]$ProductName = 'FM-2000',
-    [string]$Version = '1.1.4',
+    [string]$Version = '1.1.5',
     [string]$SiteUrl = ''
 )
 $ErrorActionPreference = 'Stop'

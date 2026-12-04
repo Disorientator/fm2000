@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <string.h>
 #include "fm1_gpio.h"
+#include "fm1_ledpwm.h"   /* FM-2000: LED brightness */
 
 enum { FM1_NCOL=11, FM1_NKEY=41, FM1_NENC=7 };
 /* Packed column/row locations, in the application's control order. */
@@ -26,9 +27,9 @@ static struct {
     uint8_t phase[FM1_NENC],rest[FM1_NENC];
     uint16_t stable[FM1_NENC];
     int8_t edges[FM1_NENC];
-    uint8_t column,queued,stalled;
+    uint8_t column,queued,stalled,frame;
 } fm1_in;
-static volatile uint8_t fm1_led[FM1_NCOL];
+static volatile uint8_t fm1_led[FM1_LED_PHASES*FM1_NCOL];   /* FM-2000: one mask per column for each of the 8 brightness phases (was one mask per column) */
 static uint8_t fm1_scan_bytes[2] __attribute__((aligned(4)));
 
 #ifndef FM1_SCAN_REG
@@ -60,7 +61,8 @@ static inline __attribute__((always_inline)) void fm1_scan_latch(unsigned column
     FM1_PR(FM1_PA,FM1_OUT)&=~a_mask;FM1_PR(FM1_PH,FM1_OUT)&=~h_mask;
     FM1_PR(FM1_PA,FM1_OUT)|=1u<<1;
     FM1_PR(FM1_PA,FM1_OUT)&=~(1u<<1);
-    unsigned leds=fm1_led[column];
+    if(!column)fm1_in.frame++;
+    unsigned leds=fm1_ledpwm_bits(fm1_led,fm1_in.frame,column);
     FM1_PR(FM1_PA,FM1_OUT)|=(leds&6u)<<8;
     FM1_PR(FM1_PH,FM1_OUT)|=((leds&8u)<<3)|((leds&16u)<<5);
     fm1_in.column=(uint8_t)column;
@@ -148,9 +150,13 @@ static void fm1_input_init(void)
     while(!(FM1_SCAN_REG(0)&(1u<<15))&&--wait) {}
     if(wait) {fm1_scan_latch(0);fm1_scan_queue(1);}
 }
-static void fm1_led_key(uint32_t key,int on)
+static void fm1_led_pwm_key(uint32_t key,unsigned level)   /* FM-2000: 0 off .. 8 full */
 {
     if(key>=FM1_NKEY)return;
-    unsigned pin=fm1_key_pin[key],column=pin>>4,mask=1u<<(pin&15);
-    uint8_t value=fm1_led[column];fm1_led[column]=(uint8_t)(on?value|mask:value&~mask);
+    unsigned pin=fm1_key_pin[key];
+    fm1_ledpwm_set(fm1_led,pin>>4,1u<<(pin&15),level>8?8u:level);
+}
+static void fm1_led_key(uint32_t key,int on)
+{
+    fm1_led_pwm_key(key,on?8u:0u);
 }

@@ -7,7 +7,20 @@
  * loops; build this file with -fno-builtin (clang) / -fno-tree-loop-distribute-patterns (gcc)
  * so the compiler does not turn them back into memset/memcpy calls. */
 static MS1_INLINE void zero_bytes(void *p, size_t n) { volatile uint8_t *d = (volatile uint8_t *)p; while (n--) *d++ = 0; }
-static MS1_INLINE void copy_bytes(void *dst, const void *src, size_t n) { volatile uint8_t *d = (volatile uint8_t *)dst; const uint8_t *s = (const uint8_t *)src; while (n--) *d++ = *s++; }
+typedef uint32_t __attribute__((may_alias)) ms1_word_t;
+typedef uint16_t __attribute__((may_alias)) ms1_half_t;
+static MS1_AUDIO_CODE __attribute__((noinline)) void copy_bytes(void *dst, const void *src, size_t n) {   /* words when both ends are 4-byte aligned, halfwords when 2-byte aligned (a timbre inside the program is), else bytes; same bytes either way */
+  const uintptr_t a = (uintptr_t)dst | (uintptr_t)src | (uintptr_t)n;
+  if (!(a & 3U)) { volatile ms1_word_t *d = (volatile ms1_word_t *)dst; const ms1_word_t *s = (const ms1_word_t *)src; n >>= 2; while (n--) *d++ = *s++; return; }
+  if (!(a & 1U)) { volatile ms1_half_t *d = (volatile ms1_half_t *)dst; const ms1_half_t *s = (const ms1_half_t *)src; n >>= 1; while (n--) *d++ = *s++; return; }
+  volatile uint8_t *d = (volatile uint8_t *)dst; const uint8_t *s = (const uint8_t *)src; while (n--) *d++ = *s++;
+}
+
+/* out-of-line math (declared in ms1_math.h) */
+MS1_AUDIO_CODE __attribute__((noinline)) float ms1_exp2f(float x) { return ms1_exp2f_i(x); }
+MS1_AUDIO_CODE __attribute__((noinline)) float ms1_log2f(float x) { return ms1_log2f_i(x); }
+MS1_AUDIO_CODE __attribute__((noinline)) float ms1_powf(float x, float y) { return ms1_powf_i(x, y); }
+MS1_AUDIO_CODE __attribute__((noinline)) float ms1_sinf(float x) { return ms1_sinf_i(x); }
 
 /* ================================================================ calibration */
 void ms1_calib_defaults(struct ms1_calib *c) {
@@ -695,6 +708,7 @@ static MS1_AUDIO_CODE void render_voice(struct ms1_synth *S, struct ms1_voice *v
   float glc = v->glPrev, grc = v->grPrev;   /* pan gains ramp across the block: a sequencer or patch pan step would otherwise click */
   const float dgl = (glNow - glc) * invn, dgr = (grNow - grc) * invn;
   const int16_t *dw = S->dwgs[v->part];
+  float z0 = v->ld[0], z1 = v->ld[1], z2 = v->ld[2], z3 = v->ld[3];   /* ladder state in registers for the block */
   for (int i = 0; i < n; i++) {
     gAc += dgA; gBc += dgB; gSc += dgS; lnc += dln; glc += dgl; grc += dgr; rgc += drg; gsc += dgsn; hrc += dhr;
     const float ln = lnc;
@@ -707,7 +721,7 @@ static MS1_AUDIO_CODE void render_voice(struct ms1_synth *S, struct ms1_voice *v
                 o1 = 0.5f * ((2.f * ph - 1.f - polyblep(ph, inc1)) + (2.f * q - 1.f - polyblep(q, inc1))); } break;
       case 1: { o1 = ph < width ? 1.f : -1.f; o1 += polyblep(ph, inc1); float p2 = ph - width; if (p2 < 0) p2 += 1.f; o1 -= polyblep(p2, inc1); o1 -= 2.f * width - 1.f; } break;   /* AC-coupled pulse: no DC offset when the width moves */
       case 2: o1 = 4.f * ms1_absf(ph - .5f) - 1.f; break;
-      case 3: o1 = ms1_sinf(2.f * MS1_PI * (ph + v->fmI)); break;
+      case 3: o1 = ms1_sinf_i(2.f * MS1_PI * (ph + v->fmI)); break;
       case 4: { float p = ph < 0.15f ? 1.f : -1.f; p += polyblep(ph, inc1); float q = ph - 0.15f; if (q < 0) q += 1.f; p -= polyblep(q, inc1);
                 float b0, b1; svf_tick(&v->fm[0], p, fg0, fR, &b0); svf_tick(&v->fm[1], p, fg1, fR, &b1); o1 = (b0 + b1) * 0.6f; } break;
       case 5: { float x = ph * (float)MS1_DWGS_LEN; int i0 = (int)x; float fa = x - (float)i0;
@@ -726,12 +740,12 @@ static MS1_AUDIO_CODE void render_voice(struct ms1_synth *S, struct ms1_voice *v
     float x = o1 * l1 + o2 * l2 + (ln > 0.f ? (v->nzC += NZ_A * (noise(S) - v->nzC), v->nzD += NZ_A * (v->nzC - v->nzD), v->nzD) * ln * MS1_NOISE_GAIN * tc->noiseG : 0.f);
     float y;
     if (tp->fType == 0) {
-      const float G = gAc / (1.f + gAc), G2 = G * G, iG = 1.f - G, *z = v->ld, k = tc->lk + cal->l24LoK * lo24;
-      const float Sf = G2 * G * iG * z[0] + G2 * iG * z[1] + G * iG * z[2] + iG * z[3];
+      const float G = gAc / (1.f + gAc), G2 = G * G, iG = 1.f - G, k = tc->lk + cal->l24LoK * lo24;
+      const float Sf = G2 * G * iG * z0 + G2 * iG * z1 + G * iG * z2 + iG * z3;
       float u = (x - k * Sf) / (1.f + k * G2 * G2); u = 2.f * ms1_tanhf(0.5f * u);
-      for (int q = 0; q < 4; q++) { float vv = (u - v->ld[q]) * G; u = vv + v->ld[q]; v->ld[q] = u + vv; }
+      { float vv = (u - z0) * G; u = vv + z0; z0 = u + vv; vv = (u - z1) * G; u = vv + z1; z1 = u + vv; vv = (u - z2) * G; u = vv + z2; z2 = u + vv; vv = (u - z3) * G; u = vv + z3; z3 = u + vv; }
       y = u * rgc * hrc * passG;
-      if (soAmp > 0.f) { v->soPh += soInc; v->soPh -= (float)(int)v->soPh; y += soAmp * ms1_sinf(2.f * MS1_PI * v->soPh); }   /* self-oscillation */
+      if (soAmp > 0.f) { v->soPh += soInc; v->soPh -= (float)(int)v->soPh; y += soAmp * ms1_sinf_i(2.f * MS1_PI * v->soPh); }   /* self-oscillation */
     } else {
       float bp, lp = svf_tick(&v->svf, x, gSc, tc->rS, &bp);
       y = (tp->fType == 1 ? lp * passG : (tp->fType == 2 ? bp * 2.f * tc->rS : x - 2.f * tc->rS * bp - lp)) * gsc;
@@ -740,6 +754,7 @@ static MS1_AUDIO_CODE void render_voice(struct ms1_synth *S, struct ms1_voice *v
     ampPrev += dA; float o = y * ampPrev;
     L[i] += o * glc; R[i] += o * grc;
   }
+  v->ld[0] = z0; v->ld[1] = z1; v->ld[2] = z2; v->ld[3] = z3;
   v->ampPrev = ampNow; v->gPrev[0] = gA; v->gPrev[1] = gB; v->gPrev[2] = gS; v->lnPrev = lnNow; v->glPrev = glNow; v->grPrev = grNow; v->rgPrev = tc->resGain; v->gsPrev = tc->gainS; v->hrPrev = hrNow;
   if (!v->gated && (tp->ampGate ? v->gateEnv < 1e-4f : v->eg2.st == E_IDLE)) v->active = 0;
 }
@@ -801,7 +816,7 @@ MS1_AUDIO_CODE void ms1_render(struct ms1_synth *s, float *L, float *R, int n) {
     int act = 0; for (int i = 0; i < MS1_VOICES; i++) if (s->v[i].active) act++;
     const float tgt = kPoly[act > 4 ? 4 : act];
     float g = s->polyG;
-    for (int i = 0; i < n; i++) {
+    if (g != 1.f || tgt != 1.f) for (int i = 0; i < n; i++) {   /* at gain 1 (the current table) the loop would change nothing */
       if (g > tgt) { g -= 0.01f; if (g < tgt) g = tgt; } else if (g < tgt) { g += 0.00015f; if (g > tgt) g = tgt; }
       L[i] *= g; R[i] *= g;
     }
