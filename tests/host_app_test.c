@@ -414,6 +414,84 @@ int main(int argc, char **argv) {
         CHECK(ms1_app_slot() == ((slot0 + 16) & 127), "PRESETS still jumps a bank on the other pages (%d -> %d)", slot0, ms1_app_slot());
         ctl.encoders[6] = -1; tick(1); ctl.encoders[6] = 0; tick(3);
     }
+    {   /* the signal path pages (hold GLO) */
+#define RGB565(r, g, b) ((uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3)))
+        const uint16_t ORG = RGB565(255, 128, 0), BOX = RGB565(0, 200, 230), OFFC = RGB565(100, 104, 108);
+#define ISAUD (screen[100][79] == BOX)    /* the audio screen: the left edge of the MIX block */
+#define ISMOD (screen[128][100] == BOX)   /* the modulation screen: the top edge of the virtual patches block */
+        ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(40);                   /* HOME (filter page) */
+        ctl.buttons = 1u << 7; tick(3); ctl.buttons = 0; tick(40);                   /* short GLO: the global pages, not the path */
+        CHECK(!ISAUD && !ISMOD, "a short GLO press opens the global page, not the signal path");
+        ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(40);
+        ctl.buttons = 1u << 7; tick(100); CHECK(!ISAUD && !ISMOD, "the path opens after 0.5 s, not before (held 0.2 s)"); tick(200);
+        CHECK(ISAUD && !ISMOD, "holding GLO opens the audio path");
+        { int right = 0; for (int y = 0; y < 240; ++y) for (int x = 234; x < 240; ++x) right += screen[y][x] != 0; CHECK(right == 0, "no scroll bar: nothing is drawn in the right-hand margin of the signal path (%d px)", right); }
+        { int org = 0; for (int y = 0; y < 240; ++y) for (int x = 0; x < 240; ++x) org += screen[y][x] == ORG; CHECK(org > 150, "the filter block has the orange frame (%d px)", org);
+          CHECK(screen[40][132] == ORG && screen[130][5] == OFFC && screen[180][5] == BOX, "filter orange, noise greyed, EQ (not flat here) normal (%04x %04x %04x)", screen[40][132], screen[130][5], screen[180][5]); }
+        { FILE *f = fopen("/tmp/path1.ppm", "wb"); if (f) { fprintf(f, "P6\n240 240\n255\n"); for (int y = 0; y < 240; ++y) for (int x = 0; x < 240; ++x) { uint16_t p = screen[y][x]; fputc(((p >> 11) & 31) * 255 / 31, f); fputc(((p >> 5) & 63) * 255 / 63, f); fputc((p & 31) * 255 / 31, f); } fclose(f); } }
+        ctl.buttons = 0; tick(40);
+        CHECK(ISAUD, "releasing GLO after the hold keeps the path (no global page)");
+        { uint8_t before[254]; memcpy(before, ms1_app_program(), 254); ctl.encoders[2] = 1; ctl.encoders[3] = 1; ctl.encoders[4] = -1; ctl.encoders[5] = 1; tick(3); ctl.encoders[6] = 0;
+          CHECK(!memcmp(before, ms1_app_program(), 254), "the knobs change nothing on the path page"); }
+        ctl.encoders[1] = 1; tick(40);
+        CHECK(!ISAUD && ISMOD, "ALGORITHM switches to the modulation screen");
+        { int org = 0; for (int y = 0; y < 240; ++y) for (int x = 0; x < 240; ++x) org += screen[y][x] == ORG; CHECK(org == 0, "no orange block on the modulation screen when the filter was last edited (%d px)", org); }
+        { FILE *f = fopen("/tmp/path2.ppm", "wb"); if (f) { fprintf(f, "P6\n240 240\n255\n"); for (int y = 0; y < 240; ++y) for (int x = 0; x < 240; ++x) { uint16_t p = screen[y][x]; fputc(((p >> 11) & 31) * 255 / 31, f); fputc(((p >> 5) & 63) * 255 / 63, f); fputc((p & 31) * 255 / 31, f); } fclose(f); } }
+        ctl.encoders[1] = 1; tick(40);
+        CHECK(ISAUD && !ISMOD, "ALGORITHM wraps back to the audio screen");
+        ctl.buttons = 1u << 7; tick(3); ctl.buttons = 0; tick(40);                   /* short GLO from the path: the global pages */
+        CHECK(!ISAUD && !ISMOD, "a short GLO press leaves the path");
+        ctl.buttons = 1u << 4; tick(3); ctl.buttons = 0; tick(40);                   /* ENV: filter EG page */
+        ctl.buttons = 1u << 7; tick(300); ctl.buttons = 0; tick(40);
+        { int org = 0; for (int y = 0; y < 240; ++y) for (int x = 0; x < 240; ++x) org += screen[y][x] == ORG; CHECK(ISAUD && org == 0, "the audio screen has no orange block after the filter EG page (%d px)", org); }
+        ctl.encoders[1] = 1; tick(40);
+        CHECK(screen[90][5] == ORG && screen[90][123] != ORG, "the filter EG block is orange on the modulation screen (%04x)", screen[90][5]);
+        ctl.buttons = 1u << 7; tick(300); CHECK(ISAUD, "holding GLO again steps on to the first screen"); ctl.buttons = 0; tick(40);
+        ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(40);
+    }
+    {   /* signal path with a realistic patch: values, grey rules */
+        const uint16_t OFFC = RGB565(100, 104, 108), BOX = RGB565(0, 200, 230);
+        const uint8_t *pg = ms1_app_program(); const unsigned T = 38;
+        ms1_app_edit(T + 18, 40); ms1_app_edit(27, 64); ms1_app_edit(29, 64);        /* noise 40, EQ flat */
+        ctl.buttons = 1u << 7; tick(300); ctl.buttons = 0; tick(60);
+        CHECK(screen[130][5] == BOX, "noise level above 0 is not greyed");
+        CHECK(screen[180][5] == OFFC, "a flat EQ is greyed (%04x)", screen[180][5]);
+        ms1_app_edit(T + 13, 64 + 7); ms1_app_edit(T + 17, 90); ms1_app_edit(T + 20, 73); ms1_app_edit(T + 21, 25); ms1_app_edit(T + 22, 64 + 12); ms1_app_edit(T + 25, 100);
+        ms1_app_edit(27, 64 + 5); ms1_app_edit(29, 64 - 3); ms1_app_edit(20, 60); ms1_app_edit(21, 30); ms1_app_edit(24, 40);
+        ms1_app_edit(T + 30, 10); ms1_app_edit(T + 31, 40); ms1_app_edit(T + 32, 90); ms1_app_edit(T + 33, 30);
+        ms1_app_edit(T + 44, 0x02 | (4 << 4)); ms1_app_edit(T + 45, 64 + 30);        /* patch 1: LFO 1 -> cutoff */
+        ms1_app_edit(T + 46, 0x07 | (0 << 4)); ms1_app_edit(T + 47, 64 + 20);        /* patch 2: mod wheel -> pitch */
+        (void)pg; tick(300);
+        for (int k = 0; k < 2; ++k) {
+            FILE *f = fopen(k ? "/tmp/path2b.ppm" : "/tmp/path1b.ppm", "wb");
+            if (f) { fprintf(f, "P6\n240 240\n255\n"); for (int y = 0; y < 240; ++y) for (int x = 0; x < 240; ++x) { uint16_t p = screen[y][x]; fputc(((p >> 11) & 31) * 255 / 31, f); fputc(((p >> 5) & 63) * 255 / 63, f); fputc((p & 31) * 255 / 31, f); } fclose(f); }
+            ctl.encoders[1] = 1; tick(300);
+        }
+        ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(40);
+    }
+    {   /* signal path: the wave name never runs into the value next to it (OSC 1 / OSC 2 boxes) */
+        const uint16_t BOX = RGB565(0, 200, 230);
+        const unsigned T = 38;
+        ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(40);
+        ctl.buttons = 1u << 7; tick(300); ctl.buttons = 0; tick(100);
+        CHECK(screen[100][79] == BOX, "the audio path is open for the wave name check");
+        for (int box = 0; box < 2; ++box) {
+            const int nw = box ? 3 : 7, y0 = box ? 77 : 23;
+            for (int w = 0; w < nw; ++w) for (int big = 0; big < 2; ++big) {
+                if (!box) { ms1_app_edit(T + 7, (uint8_t)w); ms1_app_edit(T + 8, big ? 127 : 0); }
+                else { ms1_app_edit(T + 12, (uint8_t)w); ms1_app_edit(T + 13, big ? 64 + 24 : 64 - 24); }
+                tick(400);
+                int first = -1, last = -1, run = 0, maxgap = 0;
+                for (int x = 8; x < 68; ++x) {
+                    int occ = 0; for (int y = y0 + 2; y < y0 + 16; ++y) occ |= screen[y][x] != 0;
+                    if (occ) { if (first >= 0 && run > maxgap) maxgap = run; if (first < 0) first = x; run = 0; last = x; } else if (first >= 0) ++run;
+                }
+                CHECK(first >= 0 && last < 66, "OSC %d wave %d (%s): text stays inside the box (right end %d)", box + 1, w, big ? "big value" : "small value", last);
+                CHECK(maxgap >= 2, "OSC %d wave %d (%s): the wave name and the value are apart (gap %d px)", box + 1, w, big ? "big value" : "small value", maxgap);
+            }
+        }
+        ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(40);
+    }
     printf(fails ? "FAILED (%d)\n" : "all app tests passed\n", fails);
     return fails != 0;
 }

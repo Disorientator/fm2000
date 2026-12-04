@@ -1,6 +1,7 @@
 /* Custom screens: list pages (GLO system, GLOBAL tail, SAVE manage), the step editor and the name editor.  Same frame as every other page. */
 #include "ms1_scene.h"
 #include "ms1_math.h"
+#include "ms1_size.h"
 #define C_BG RGB(0, 0, 0)
 #define C_TXT RGB(255, 255, 255)
 #define C_NUM RGB(0, 255, 255)
@@ -8,14 +9,14 @@
 #define C_GREY RGB(175, 175, 175)
 #define C_SEL RGB(0, 70, 90)
 
-static void rows(struct gfx *g, const struct view *v, int y0, int step) {
+MS1_SZ static void rows(struct gfx *g, const struct view *v, int y0, int step) {
   for (int i = 0; i < v->nrows && i < 7; i++) {
     const int y = y0 + i * step;
     gfx_text(g, &gfont_large, 10, y, v->rows[i].label, C_TXT, GA_LEFT);
     gfx_text(g, &gfont_large, 230, y, v->rows[i].val, v->rows[i].col ? v->rows[i].col : C_NUM, GA_RIGHT);
   }
 }
-static void steps(struct gfx *g, const struct view *v) {
+MS1_SZ static void steps(struct gfx *g, const struct view *v) {
   const uint16_t grid = RGB(70, 70, 70), mid = RGB(110, 110, 110);
   const int x0 = 8, w = 14, cy = 104;
   gfx_frame(g, x0, 54, 16 * w, 101, grid);
@@ -30,7 +31,7 @@ static void steps(struct gfx *g, const struct view *v) {
   }
 }
 /* Pattern roll: 16 columns x 24 rows (two octaves, 4 px each) in the same box as the step editor.  Rows are black-key shaded, an octave line every 12. */
-static void roll(struct gfx *g, const struct view *v) {
+MS1_SZ static void roll(struct gfx *g, const struct view *v) {
   const uint16_t grid = RGB(70, 70, 70), faint = RGB(32, 38, 40), key = RGB(14, 18, 20), off = RGB(18, 18, 18);
   const int x0 = 8, w = 14, y0 = 55, rh = 4;
   static const uint8_t blk[12] = {0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0};   /* C C# D D# E F F# G G# A A# B */
@@ -49,7 +50,7 @@ static void roll(struct gfx *g, const struct view *v) {
   gfx_frame(g, x0, 54, 16 * w, 101, RGB(90, 90, 90));
   gfx_frame(g, x0 + v->sstep * w, 55, w + 1, 99, C_TXT);   /* cursor */
 }
-static void name(struct gfx *g, const struct view *v) {
+MS1_SZ static void name(struct gfx *g, const struct view *v) {
   const int cw = 18, x0 = 12;
   for (int i = 0; i < 12; i++) {
     const int x = x0 + i * cw;
@@ -59,7 +60,67 @@ static void name(struct gfx *g, const struct view *v) {
   }
   rows(g, v, 104, 24);
 }
-void scene_custom(struct gfx *g, const struct view *v) {
+/* Signal path (kind 5): the whole 240x240 screen, two screens chosen with ALGORITHM (v->sel 0 audio path, 1 modulation).  Text slots are described in ms1_ui.c (gfx_path). */
+#define C_BOX RGB(0, 200, 230)
+#define C_OFF RGB(100, 104, 108)
+#define C_HL RGB(255, 128, 0)
+MS1_SZ static void pbox(struct gfx *g, int x, int y, int w, int h, int st, const char *title) {   /* st 0 normal, 1 highlighted (orange, thicker), 2 greyed */
+  const uint16_t c = st == 1 ? C_HL : st == 2 ? C_OFF : C_BOX; const int t = st == 1 ? 3 : 2;
+  for (int i = 0; i < t; i++) gfx_frame(g, x + i, y + i, w - 2 * i, h - 2 * i, c);
+  gfx_text(g, &gfont_small, x + w / 2, y + 2, title, st == 2 ? C_OFF : C_TXT, GA_CENTER);
+}
+MS1_SZ static void prow(struct gfx *g, int x, int w, int y, const char *label, const char *val, int st) {   /* label left, value right */
+  gfx_text(g, &gfont_small, x + 6, y, label, st == 2 ? C_OFF : C_TXT, GA_LEFT);
+  gfx_text(g, &gfont_small, x + w - 6, y, val, st == 2 ? C_OFF : C_NUM, GA_RIGHT);
+}
+MS1_SZ static void pmid(struct gfx *g, int x, int w, int y, const char *val, int st) { gfx_text(g, &gfont_small, x + w / 2, y, val, st == 2 ? C_OFF : C_NUM, GA_CENTER); }
+MS1_SZ static void parrow(struct gfx *g, int x0, int y0, int x1, int y1, uint16_t c) {   /* horizontal or vertical arrow */
+  const int dx = x1 > x0 ? 1 : x1 < x0 ? -1 : 0, dy = y1 > y0 ? 1 : y1 < y0 ? -1 : 0;
+  gfx_line(g, (float)x0, (float)y0, (float)x1, (float)y1, 1.5f, c);
+  gfx_line(g, (float)x1, (float)y1, (float)(x1 - 4 * dx - 3 * dy), (float)(y1 - 4 * dy + 3 * dx), 1.5f, c);
+  gfx_line(g, (float)x1, (float)y1, (float)(x1 - 4 * dx + 3 * dy), (float)(y1 - 4 * dy - 3 * dx), 1.5f, c);
+}
+struct pbx { uint8_t x, y, w, h; const char *t; };            /* a block: frame and title */
+struct prw { uint8_t b, y, a, v; const char *lab; };            /* a row in block b: left text = lab, else slot a (PRW_NONE: none, PRW_MID: only the value, centred); right text = slot v */
+struct par { uint8_t x0, y0, x1, y1, b; };                      /* an arrow, greyed with block b (0xFF: never) */
+#define PRW_NONE 0xFF
+#define PRW_MID 0xFE
+static const struct pbx pbx0[9] = {{4, 4, 66, 50, "OSC 1"}, {4, 58, 66, 50, "OSC 2"}, {4, 112, 66, 34, "NOISE"}, {78, 4, 40, 146, "MIX"}, {131, 4, 102, 76, "FILTER"}, {131, 90, 102, 62, "AMP"}, {150, 162, 83, 50, "MOD FX"}, {70, 162, 72, 50, "DELAY"}, {4, 162, 60, 50, "EQ"}};
+static const struct prw prw0[20] = {{0, 23, 0, 1, 0}, {0, 37, PRW_NONE, 2, "Lvl"}, {1, 77, 3, 4, 0}, {1, 91, PRW_NONE, 5, "Lvl"}, {2, 131, PRW_NONE, 6, "Lvl"}, {3, 23, PRW_MID, 7, 0}, {3, 37, PRW_MID, 8, 0},
+  {4, 21, PRW_MID, 9, 0}, {4, 35, PRW_NONE, 10, "Cut"}, {4, 49, PRW_NONE, 11, "Res"}, {4, 63, PRW_NONE, 12, "EG"}, {5, 109, PRW_NONE, 13, "Level"}, {5, 123, PRW_NONE, 14, "Pan"}, {5, 137, PRW_NONE, 15, "Dist"},
+  {6, 181, PRW_MID, 16, 0}, {6, 195, PRW_NONE, 17, "Dep"}, {7, 181, PRW_NONE, 18, "Time"}, {7, 195, PRW_NONE, 19, "Fb"}, {8, 181, PRW_NONE, 20, "Hi"}, {8, 195, PRW_NONE, 21, "Lo"}};
+static const struct par par0[8] = {{70, 29, 78, 29, 0xFF}, {70, 83, 78, 83, 0xFF}, {70, 129, 78, 129, 2}, {118, 40, 131, 40, 0xFF}, {182, 80, 182, 90, 0xFF}, {193, 152, 193, 162, 0xFF}, {150, 187, 142, 187, 0xFF}, {70, 187, 64, 187, 8}};
+static const struct pbx pbx1[5] = {{4, 4, 112, 56, "LFO 1"}, {122, 4, 110, 56, "LFO 2"}, {4, 66, 112, 56, "FILTER EG"}, {122, 66, 110, 56, "AMP EG"}, {4, 128, 228, 86, "VIRTUAL PATCHES"}};
+static const struct prw prw1[8] = {{0, 23, 0, 1, 0}, {0, 37, PRW_NONE, 2, "Key sync"}, {1, 23, 3, 4, 0}, {1, 37, PRW_NONE, 5, "Key sync"}, {2, 85, 6, 7, 0}, {2, 99, 8, PRW_NONE, 0}, {3, 85, 9, 10, 0}, {3, 99, 11, PRW_NONE, 0}};
+MS1_SZ static void path(struct gfx *g, const struct view *v) {
+  const char (*s)[12] = (const char (*)[12])v->pv;
+  const struct pbx *bx = v->sel ? pbx1 : pbx0; const struct prw *rw = v->sel ? prw1 : prw0; const struct par *ar = par0;
+  unsigned nb = v->sel ? 5U : 9U, nr = v->sel ? 8U : 20U, na = v->sel ? 0U : 8U;
+  gfx_clear(g, C_BG);
+  for (unsigned i = 0; i < nb; i++) { const unsigned st = (v->pen >> i) & 1U ? 2U : (v->phl == (int)i ? 1U : 0U); pbox(g, bx[i].x, bx[i].y, bx[i].w, bx[i].h, (int)st, bx[i].t); }
+  for (unsigned i = 0; i < nr; i++) {
+    const struct prw *r = &rw[i]; const struct pbx *b = &bx[r->b]; const int st = (v->pen >> r->b) & 1U ? 2 : 0;
+    if (r->a == PRW_MID) pmid(g, b->x, b->w, r->y, s[r->v], st);
+    else prow(g, b->x, b->w, r->y, r->lab ? r->lab : s[r->a], r->v == PRW_NONE ? "" : s[r->v], st);
+  }
+  for (unsigned i = 0; i < na; i++) parrow(g, ar[i].x0, ar[i].y0, ar[i].x1, ar[i].y1, ar[i].b != 0xFF && ((v->pen >> ar[i].b) & 1U) ? C_OFF : C_BOX);
+  if (!v->sel) {
+    gfx_text(g, &gfont_small, 126, 222, "MOD", C_OFF, GA_CENTER);
+    gfx_line(g, 96.f, 227.f, 100.f, 231.f, 1.5f, C_OFF); gfx_line(g, 100.f, 231.f, 104.f, 227.f, 1.5f, C_OFF);   /* down chevron */
+  } else {
+    for (int i = 0; i < 4; i++) {
+      const int y = 147 + i * 14, off = (int)((v->pen >> (8 + i)) & 1U) ? 2 : 0;
+      char n[2] = { (char)('1' + i), 0 };
+      gfx_text(g, &gfont_small, 12, y, n, off ? C_OFF : C_TXT, GA_LEFT);
+      gfx_text(g, &gfont_small, 30, y, s[12 + i], off ? C_OFF : C_TXT, GA_LEFT);
+      gfx_text(g, &gfont_small, 226, y, s[16 + i], off ? C_OFF : C_NUM, GA_RIGHT);
+    }
+    gfx_text(g, &gfont_small, 128, 222, "AUDIO", C_OFF, GA_CENTER);
+    gfx_line(g, 96.f, 231.f, 100.f, 227.f, 1.5f, C_OFF); gfx_line(g, 100.f, 227.f, 104.f, 231.f, 1.5f, C_OFF);   /* up chevron */
+  }
+}
+MS1_SZ void scene_custom(struct gfx *g, const struct view *v) {
+  if (v->kind == 5) { path(g, v); return; }
   gfx_clear(g, C_BG);
   scene_top(g, v);
   if (v->kind == 1) { rows(g, v, 56, 22); if (v->hint[0]) gfx_text(g, &gfont_small, 120, 185, v->hint, C_GREY, GA_CENTER); }
@@ -72,10 +133,10 @@ void scene_custom(struct gfx *g, const struct view *v) {
 
 /* Power-up splash (about 1.5 s): a saw wave draws across the screen, then the "filter" closes and it smooths into a sine while the name fades in.
  * The wave does not scroll (the screen is sent in bands and a moving wave tears at the band edges).  Time based: the wave is computed once per 16 ms frame and every band of the frame is drawn from the same values. */
-static uint16_t fadec(uint16_t c, int a) {   /* a: 0..256 */
+MS1_SZ static uint16_t fadec(uint16_t c, int a) {   /* a: 0..256 */
   return (uint16_t)(((((c >> 11) & 31) * a >> 8) << 11) | ((((c >> 5) & 63) * a >> 8) << 5) | ((c & 31) * a >> 8));
 }
-void scene_splash(struct gfx *g, uint32_t ms, const char *ver) {
+MS1_SZ void scene_splash(struct gfx *g, uint32_t ms, const char *ver) {
   enum { N = 41, X0 = 20, DX = 5, CY = 108, AMP = 50 };
   static int16_t yv[N]; static uint32_t fr = 0xFFFFFFFFu;
   const uint32_t f = ms / 16U;

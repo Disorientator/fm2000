@@ -1,33 +1,34 @@
 #include "ms1_arp.h"
+#include "ms1_size.h"
 
 static const float kRes[6] = { 1.f / 24, 1.f / 16, 1.f / 12, 1.f / 8, 1.f / 6, 1.f / 4 };   /* fraction of a whole note */
 struct ap { uint8_t on, latch, target, type, range, gate, res; int8_t swing; uint16_t tempo; };
-static void params(const struct ms1_synth *s, struct ap *p) {
+MS1_SZ static void params(const struct ms1_synth *s, struct ap *p) {
   const uint8_t *r = ms1_raw_program(s);
   p->on = r[32] >> 7; p->latch = (r[32] >> 6) & 1; p->target = (r[32] >> 4) & 3; if (p->target > 2) p->target = 0;
   p->type = r[33] & 15; if (p->type > 5) p->type = 0; p->range = (r[33] >> 4) & 3;
   p->gate = r[34] > 100 ? 100 : r[34]; p->res = r[35] > 5 ? 1 : r[35]; p->swing = (int8_t)r[36];
   p->tempo = (uint16_t)((r[30] << 8) | r[31]); if (p->tempo < 20 || p->tempo > 300) p->tempo = 120;
 }
-int ms1_arp_enabled(const struct ms1_synth *s) { return ms1_raw_program(s)[32] >> 7; }
-void ms1_arp_init(struct ms1_arp *a) { uint8_t *b = (uint8_t *)a; for (unsigned i = 0; i < sizeof *a; i++) b[i] = 0; a->rng = 0x9E3779B9u; }
+MS1_SZ int ms1_arp_enabled(const struct ms1_synth *s) { return ms1_raw_program(s)[32] >> 7; }
+MS1_SZ void ms1_arp_init(struct ms1_arp *a) { uint8_t *b = (uint8_t *)a; for (unsigned i = 0; i < sizeof *a; i++) b[i] = 0; a->rng = 0x9E3779B9u; }
 
-static void play(struct ms1_synth *s, const struct ms1_arp *a, uint8_t n, uint8_t v, int on) {
+MS1_SZ static void play(struct ms1_synth *s, const struct ms1_arp *a, uint8_t n, uint8_t v, int on) {
   if (a->curPart > 1) { if (on) ms1_note_on_auto(s, n, v, 2); else ms1_note_off(s, n); }
   else { if (on) ms1_note_on_auto(s, n, v, (int)a->curPart); else ms1_note_off_part(s, n, a->curPart); }
 }
-static void stop_step(struct ms1_synth *s, struct ms1_arp *a) {
+MS1_SZ static void stop_step(struct ms1_synth *s, struct ms1_arp *a) {
   for (unsigned i = 0; i < a->curN; i++) play(s, a, a->cur[i], 0, 0);
   a->curN = 0; a->sounding = 0;
 }
-void ms1_arp_reset(struct ms1_synth *s, struct ms1_arp *a) {
+MS1_SZ void ms1_arp_reset(struct ms1_synth *s, struct ms1_arp *a) {
   stop_step(s, a); a->nHeld = 0; a->phys = 0; a->running = 0; a->step = 0;
 }
-static void remove_held(struct ms1_arp *a, uint8_t note) {
+MS1_SZ static void remove_held(struct ms1_arp *a, uint8_t note) {
   unsigned k = 0; for (unsigned i = 0; i < a->nHeld; i++) if (a->held[i] != note) { a->held[k] = a->held[i]; a->vel[k] = a->vel[i]; k++; }
   a->nHeld = (uint8_t)k;
 }
-int ms1_arp_key(struct ms1_synth *s, struct ms1_arp *a, uint8_t note, uint8_t vel, int on) {
+MS1_SZ int ms1_arp_key(struct ms1_synth *s, struct ms1_arp *a, uint8_t note, uint8_t vel, int on) {
   struct ap p; params(s, &p);
   if (!p.on) {
     if (a->wasOn) { ms1_arp_reset(s, a); a->wasOn = 0; }
@@ -48,8 +49,8 @@ int ms1_arp_key(struct ms1_synth *s, struct ms1_arp *a, uint8_t note, uint8_t ve
   }
   return 1;
 }
-static uint32_t rnd(struct ms1_arp *a) { uint32_t r = a->rng; r ^= r << 13; r ^= r >> 17; r ^= r << 5; a->rng = r; return r; }
-void ms1_arp_tick(struct ms1_synth *s, struct ms1_arp *a, uint32_t nowMs) {
+MS1_SZ static uint32_t rnd(struct ms1_arp *a) { uint32_t r = a->rng; r ^= r << 13; r ^= r >> 17; r ^= r << 5; a->rng = r; return r; }
+MS1_SZ void ms1_arp_tick(struct ms1_synth *s, struct ms1_arp *a, uint32_t nowMs) {
   struct ap p; params(s, &p);
   if (!p.on) { if (a->wasOn) { ms1_arp_reset(s, a); a->wasOn = 0; } return; }
   a->wasOn = 1;
@@ -95,16 +96,16 @@ void ms1_arp_tick(struct ms1_synth *s, struct ms1_arp *a, uint32_t nowMs) {
 }
 
 /* ---- external MIDI clock ---------------------------------------------------------------- */
-void ms1_arp_ext(struct ms1_synth *s, struct ms1_arp *a, int on, float bpm) {
+MS1_SZ void ms1_arp_ext(struct ms1_synth *s, struct ms1_arp *a, int on, float bpm) {
   if (a->ext && !on) { stop_step(s, a); a->running = 0; }   /* back to the internal clock: restart from the next tick */
   a->ext = (uint8_t)(on ? 1 : 0); a->extBpm = bpm;
 }
-void ms1_arp_clock_start(struct ms1_synth *s, struct ms1_arp *a) { (void)s; a->pulse = 0; a->step = 0; a->running = 0; a->extRun = 1; a->nextOn = 1e18; }
-void ms1_arp_clock_run(struct ms1_synth *s, struct ms1_arp *a, int run) {
+MS1_SZ void ms1_arp_clock_start(struct ms1_synth *s, struct ms1_arp *a) { (void)s; a->pulse = 0; a->step = 0; a->running = 0; a->extRun = 1; a->nextOn = 1e18; }
+MS1_SZ void ms1_arp_clock_run(struct ms1_synth *s, struct ms1_arp *a, int run) {
   a->extRun = (uint8_t)(run ? 1 : 0);
   if (!run && a->ext) { stop_step(s, a); a->running = 0; }
 }
-void ms1_arp_clock(struct ms1_synth *s, struct ms1_arp *a, uint32_t nowMs) {
+MS1_SZ void ms1_arp_clock(struct ms1_synth *s, struct ms1_arp *a, uint32_t nowMs) {
   if (!a->ext || !a->extRun) return;
   struct ap p; params(s, &p);
   if (!p.on || !a->nHeld) { a->pulse++; return; }

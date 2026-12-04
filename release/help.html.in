@@ -71,7 +71,7 @@ footer{margin-top:36px;padding-top:18px;border-top:1px solid var(--line);color:v
 <tr><td>ARP</td><td>Switch the arpeggiator on or off</td><td>Arpeggiator settings pages</td></tr>
 <tr><td>SEQ</td><td>Switch the motion sequencer on or off</td><td>Sequencer settings and step editor</td></tr>
 <tr><td>SAVE</td><td>Press once, then again within 2 seconds, to store the program (on the Pattern page: to store the pattern)</td><td>Name editor and program page (store to, delete, init)</td></tr>
-<tr><td>GLO</td><td>Global settings (MIDI channel, tune, transpose, clock), then the system page (pattern save Auto/Manual, DSP load, firmware)</td><td>&ndash;</td></tr>
+<tr><td>GLO</td><td>Global settings (MIDI channel, tune, transpose, clock), then the system page (pattern save Auto/Manual, DSP load, firmware)</td><td>Patch overview (audio path, then modulation)</td></tr>
 <tr><td>HOME</td><td>Back to the filter page</td><td>&ndash;</td></tr>
 <tr><td>OCT- / OCT+</td><td>OCT+ shifts the keyboard up (up to four octaves), OCT- brings it back down. In record mode on the Pattern page: OCT- deletes the note on the cursor step and OCT+ inserts one, each moving on to the next step</td><td>&ndash;</td></tr>
 <tr><td>PLAY/STOP</td><td>Starts or stops the pattern</td><td>All notes off</td></tr>
@@ -100,6 +100,7 @@ footer{margin-top:36px;padding-top:18px;border-top:1px solid var(--line);color:v
 <tr><td>Voice 1 / 2 (hold SEL again)</td><td>Assign (Mono, Poly, Unison), Trigger, Priority, Unison Detune / Tune, Bend, Transpose, Vibrato</td></tr>
 <tr><td>Virtual patches (hold EDIT)</td><td>Source, Dest, Intensity for patches 1 to 4</td></tr>
 <tr><td>Global (GLO)</td><td>MIDI channel, Tune, Transpose, Clock (Internal, External or Auto)</td></tr>
+<tr><td>Patch overview (hold GLO)</td><td>Two read-only pages that show the whole patch at a glance. The first is the audio path: oscillators, noise, mixer, filter, amp, mod FX, delay and EQ with their main values. The second is the modulation: LFO 1 and 2, the filter and amp envelopes and the four virtual patches. The ALGORITHM knob switches between them. The block you edited last has an orange frame; blocks that are off (noise at 0, a flat EQ, a virtual patch with no intensity) are greyed. The knobs change nothing on these pages.</td></tr>
 <tr><td>System (GLO, second page)</td><td>Pattern save (Auto or Manual; turn KNOB 1 to change it), then Peak DSP load, Overruns and Firmware version (read only)</td></tr>
 </table></div>
 

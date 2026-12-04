@@ -46,6 +46,7 @@ The pages need a Chromium-based browser (Chrome or Edge) over HTTPS, because the
 - 128 programs stored in flash, with rename, store-to, delete and init. Quick save is press SAVE twice.
 - Loads Korg MS2000 single-program dumps and whole banks over SysEx (USB, DIN or BLE MIDI).
 - Responds to notes, program change, pitch bend and controllers such as the mod wheel. MIDI channel, master tune and transpose are in the global settings.
+- Patch overview (hold GLO): two read-only pages that show the whole patch at a glance, the audio path (oscillators, mixer, filter, amp, effects) and the modulation (LFOs, envelopes, virtual patches). ALGORITHM switches between them, the block you edited last is framed in orange, and blocks that are off are greyed.
 - Patch export: read the program you are playing out of the unit and turn it into a `.syx` file (for an MS2000 or another FM-2000), a QR code or a share link.
 
 **Not supported**
@@ -57,7 +58,7 @@ The pages need a Chromium-based browser (Chrome or Edge) over HTTPS, because the
 2. Copy this project's files over it and run `powershell -ExecutionPolicy Bypass -File Install-MS1.ps1 -Sdk C:\path\to\fm1_open`. This moves the old application files to `app-groove-backup\`; nothing is deleted.
 3. Build from the `sdk` folder: `.\Build.ps1 -FirmwareOnly -Toolchain 'C:\JL\pi32'`.
 4. Run `.\Preflight-MS1.ps1`, and read `docs\MS1-SAFE-FLASHING.md` before flashing. It explains the routine, safe mode (`Set-MS1-Features.ps1`) and how to recover a unit that will not boot.
-5. Build the release site (flasher, bank uploader, patch export, help) with `.\Make-MS1-Release.ps1 -ProductName 'FM-2000' -Version '1.1.3' -SiteUrl 'https://fm2000.disorientator.workers.dev'`. The output is in `build\ms1-release`, ready for any static host.
+5. Build the release site (flasher, bank uploader, patch export, help) with `.\Make-MS1-Release.ps1 -ProductName 'FM-2000' -Version '1.1.4' -SiteUrl 'https://fm2000.disorientator.workers.dev'`. The output is in `build\ms1-release`, ready for any static host.
 
 FM-2000 is the product name; the source uses the internal codename "MS1" (`app/ms1/`, `Make-MS1-Release.ps1`, and the `MS1` SysEx ID).
 
@@ -69,6 +70,7 @@ FM-2000 is the product name; the source uses the internal codename "MS1" (`app/m
 | `app/ms1/ms1_app.c/.h` | audio hook, MIDI input, SysEx, program handling, stubs for the hooks the sealed library expects |
 | `app/ms1/ms1_store.c/.h` | 128 programs in user flash, CRC-protected, written 400 ms after the last change |
 | `app/ms1/ms1_ui.c`, `ms1_scene*.c` | 240x240 UI, boot splash, graph pages, encoders, buttons, keys |
+| `app/ms1/ms1_size.h` | `MS1_SZ`, a per-function size-optimisation marker used on the control-side files (UI, storage, scenes, arpeggiator) |
 | `app/board/audio.c` | stock file with one change: `ms1_app_render(rendered)` replaces `fm1_engine_render(...)` |
 | `release/` | templates for the flasher, bank uploader, patch export and help pages, plus the preset bank |
 | `tests/host_app_test.c` | host test against a fake SDK (flash, MIDI, SysEx, screen, controls) |

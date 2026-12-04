@@ -12,11 +12,12 @@ struct view {
   int arp_on, seq_on, pat_on, ovr, modified;
   struct knobview k[4];
   int graph, ftype, fcut, fres, fegi, gp[4];      /* graph kind: 1 filter (ftype, fcut, fres, fegi), 2 envelope (gp = A D S R), 3 LFO (gp = wave, freq, lfo no), 4 EQ (gp = hi freq idx 0..29, hi gain -63..63, lo freq idx, lo gain) */
-  int kind;                                         /* 0 parameter / graph page, else a custom screen: 1 list, 2 step editor, 3 name editor, 4 pattern roll (sv = row 0..23 from the bottom, -1 rest, -2 beyond the pattern length; sstep = cursor, splay = step playing) */
+  int kind;                                         /* 0 parameter / graph page, else a custom screen: 1 list, 2 step editor, 3 name editor, 4 pattern roll (sv = row 0..23 from the bottom, -1 rest, -2 beyond the pattern length; sstep = cursor, splay = step playing); 5 signal path (pv, pen, phl) */
   struct vrow rows[7]; int nrows, sel;               /* kind 1: list rows; kind 3: rows 0 and 1 under the name, sel = highlighted character */
   int8_t sv[16]; uint8_t plen[16]; int sstep, splay;                   /* kind 2: step values -63..63, selected step, step playing now (-1 none) */
   char hint[28], edname[13];                         /* kind 1/3: small grey line under the rows; kind 3: the program name */
   int variant;                                      /* mock-up variants for the number position */
+  char pv[22][12]; uint32_t pen; int phl;           /* kind 5, the signal path (sel = screen 0 audio / 1 modulation): pv = the texts shown, pen = bit set -> that block or row is greyed, phl = block drawn with the orange frame (-1 none) */
 };
 void scene_draw(struct gfx *g, const struct view *v);
 void scene_top(struct gfx *g, const struct view *v);      /* shared pieces, used by the custom screens in ms1_scene2.c */
