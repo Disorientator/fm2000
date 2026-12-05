@@ -45,10 +45,32 @@ MS1_SZ static void roll(struct gfx *g, const struct view *v) {
     if (v->sv[i] == -2) gfx_rect(g, x, y0, w, 24 * rh, off);
     if (i == v->splay) gfx_rect(g, x, y0, w, 24 * rh, RGB(10, 60, 12));
     if (i) gfx_rect(g, x, y0, 1, 24 * rh, (i & 3) ? faint : grid);
-    if (v->sv[i] >= 0) gfx_rect(g, x + 2, y0 + (23 - v->sv[i]) * rh, v->plen[i] * w - 3, rh - 1, (v->splay >= i && v->splay < i + v->plen[i]) ? RGB(0, 255, 0) : C_NUM);
+    if (v->sv[i] >= 0) {   /* the bar is shifted by the nudge (up to +-7 px) and cut at the edges of the roll; a long note runs on to the page edge */
+      int bx = x + 2 + v->poff[i] * w / 8, ex = x + 2 + (int)v->plen[i] * w - 3 + v->poff[i] * w / 8;
+      if (bx < x0 + 1) bx = x0 + 1;
+      if (ex > x0 + 16 * w - 1) ex = x0 + 16 * w - 1;
+      if (ex > bx) gfx_rect(g, bx, y0 + (23 - v->sv[i]) * rh, ex - bx, rh - 1, (v->splay >= i && v->splay < i + v->plen[i]) ? RGB(0, 255, 0) : C_NUM);
+    }
   }
   gfx_frame(g, x0, 54, 16 * w, 101, RGB(90, 90, 90));
   if (v->sstep >= 0) gfx_frame(g, x0 + v->sstep * w, 55, w + 1, 99, C_TXT);   /* cursor (not on this page: none) */
+}
+/* Song: the entries of the chain, 7 at a time in the same box as the roll.  pv = "01  P3", rows[].val = "x2", sv = -2 beyond the song length, sel = cursor row, splay = row playing. */
+MS1_SZ static void songlist(struct gfx *g, const struct view *v) {
+  const int x0 = 8, y0 = 55, rh = 14, w = 224;
+  gfx_frame(g, x0, 54, w, 101, RGB(90, 90, 90));
+  for (int i = 0; i < 7; i++) {
+    const int y = y0 + i * rh, dim = v->sv[i] == -2;
+    if (i == v->sel) gfx_rect(g, x0 + 1, y, w - 2, rh, C_SEL);
+    if (i == v->splay) gfx_rect(g, x0 + 1, y, 4, rh, RGB(0, 255, 0));
+    if (v->pv[i][0] && !dim) {
+      gfx_text(g, &gfont_small, 22, y + 1, v->pv[i], C_TXT, GA_LEFT);
+      gfx_text(g, &gfont_small, 224, y + 1, v->rows[i].val, C_NUM, GA_RIGHT);
+    } else if (v->pv[i][0]) {
+      gfx_text(g, &gfont_small, 22, y + 1, v->pv[i], RGB(70, 70, 70), GA_LEFT);
+      gfx_text(g, &gfont_small, 224, y + 1, v->rows[i].val, RGB(70, 70, 70), GA_RIGHT);
+    }
+  }
 }
 MS1_SZ static void name(struct gfx *g, const struct view *v) {
   const int cw = 18, x0 = 12;
@@ -126,6 +148,7 @@ MS1_SZ void scene_custom(struct gfx *g, const struct view *v) {
   if (v->kind == 1) { rows(g, v, 56, 22); if (v->hint[0]) gfx_text(g, &gfont_small, 120, 185, v->hint, C_GREY, GA_CENTER); }
   else if (v->kind == 2) { steps(g, v); scene_bars4(g, v); }
   else if (v->kind == 4) { roll(g, v); scene_bars4(g, v); }
+  else if (v->kind == 6) { songlist(g, v); scene_bars4(g, v); }
   else name(g, v);
   scene_frame(g, v);
   scene_bottom(g, v);

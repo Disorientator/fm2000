@@ -18,15 +18,54 @@ static void key(unsigned n, unsigned v) {
     if ((ms1_features(&synth) & MS1_FEAT_ARP) && ms1_arp_key(&synth, &arp, (uint8_t)n, (uint8_t)v, v != 0)) return;
     if (v) ms1_note_on(&synth, (uint8_t)n, (uint8_t)v); else ms1_note_off(&synth, (uint8_t)n);
 }
-static struct ms1_pat pat; static uint8_t pat_saved[MS1_PAT_BYTES], pat_mod; static uint32_t pat_chk;   /* pat_saved: what is stored (or queued to be); pat_mod: the pattern differs from it */
-static void pat_note(unsigned n, unsigned v) { key(n, v); }   /* the pattern plays through the key path (arpeggiator, split / layer) like the panel keys */
+static struct ms1_pat pat, sng; static uint8_t pat_slot, pat_saved[MS1_PAT_BYTES], pat_mod; static uint32_t pat_chk;   /* pat: the pattern being edited (slot pat_slot); it plays itself in pattern mode.  sng: the song player, which plays copies of the slots.  pat_saved: what is stored (or queued to be) for pat_slot; pat_mod: pat differs from it */
+static struct ms1_song song, song_saved; static uint8_t song_mod, sp_pos, sp_rep;   /* the song, as stored; position (entry, pass of its repeats) */
+static void pat_note(unsigned n, unsigned v) { key(n, v); }   /* the patterns play through the key path (arpeggiator, split / layer) like the panel keys */
 struct ms1_pat *ms1_app_pat(void) { return &pat; }
+const struct ms1_pat *ms1_app_player(void) { return &sng; }
+struct ms1_song *ms1_app_song(void) { return &song; }
+unsigned ms1_app_pat_slot(void) { return pat_slot; }
 int ms1_app_pat_modified(void) { return pat_mod; }
+int ms1_app_song_modified(void) { return song_mod; }
+int ms1_app_running(void) { return pat.run || sng.run; }
+int ms1_app_song_pos(void) { return sng.run && !sng.fin ? (int)sp_pos : -1; }
+static unsigned sp_slot_now(void);
+int ms1_app_play_step(void) { return pat.run ? pat.play : sng.run && sp_slot_now() == pat_slot ? sng.play : -1; }
+static void pat_load_slot(unsigned slot) {   /* the stored pattern of the slot into pat (an empty one when there is none); the player state stays */
+    uint8_t r[MS1_PAT_BYTES];
+    if (ms1_pattern_load(slot, r) != 0 || ms1_pat_unpack(&pat, r) != 0) { ms1_pat_blank(&pat); ms1_pat_pack(&pat, r); }
+    memcpy(pat_saved, r, sizeof r); pat_mod = 0; pat_slot = (uint8_t)slot;
+}
+void ms1_app_pat_select(unsigned slot) {   /* the slot to edit: what was edited in the one left is kept (queued like an automatic save) */
+    slot %= MS1_PAT_SLOTS; if (slot == pat_slot) return;
+    uint8_t r[MS1_PAT_BYTES]; ms1_pat_pack(&pat, r); if (memcmp(r, pat_saved, sizeof r)) ms1_pattern_save(pat_slot, r);
+    pat_load_slot(slot); song.cur = (uint8_t)slot;
+}
+static uint8_t sp_slot;   /* the slot the song player plays now */
+static struct ms1_globals glob;   /* (defined again below with the other settings) */
+static unsigned sp_slot_now(void) { return sp_slot; }
+static void song_data(unsigned slot) {   /* the pattern of the slot into the song player (the slot being edited plays as it is now) */
+    sp_slot = (uint8_t)slot;
+    if (slot == pat_slot) { ms1_pat_copy_data(&sng, &pat); return; }
+    uint8_t r[MS1_PAT_BYTES]; if (ms1_pattern_load(slot, r) != 0 || ms1_pat_unpack(&sng, r) != 0) ms1_pat_blank(&sng);
+}
+static void song_wrap(struct ms1_pat *p) {   /* a pass of the song player ended: repeat, go on to the next entry, loop or end */
+    if (++sp_rep >= song.reps[sp_pos]) {
+        sp_rep = 0;
+        if (++sp_pos >= song.len) { if (glob.songLoop) sp_pos = 0; else { p->fin = 1; return; } }
+    }
+    song_data(song.slot[sp_pos]);
+}
 void ms1_app_pat_save(uint32_t now) {   /* SAVE on the pattern page: written now, even while it plays */
-    uint8_t r[MS1_PAT_BYTES]; ms1_pat_pack(&pat, r); memcpy(pat_saved, r, sizeof r); pat_mod = 0; ms1_pattern_save(r);
+    uint8_t r[MS1_PAT_BYTES]; ms1_pat_pack(&pat, r); memcpy(pat_saved, r, sizeof r); pat_mod = 0; ms1_pattern_save(pat_slot, r);
     (void)ms1_store_poll(now, 1); (void)ms1_store_poll(now, 1);   /* the second call writes the sector when the first one had a program write to finish */
 }
-void ms1_app_pat_toggle(uint32_t now) { if (pat.run) ms1_pat_stop(&pat, pat_note); else ms1_pat_start(&pat, now); }
+void ms1_app_song_save(uint32_t now) { song_saved = song; song_mod = 0; ms1_song_save(&song); (void)ms1_store_poll(now, 1); (void)ms1_store_poll(now, 1); }
+void ms1_app_pat_toggle(uint32_t now) {   /* start / stop: the song when song mode is on, else the pattern being edited */
+    if (pat.run || sng.run) { ms1_pat_stop(&pat, pat_note); ms1_pat_stop(&sng, pat_note); }
+    else if (song.on) { sp_pos = 0; sp_rep = 0; song_data(song.slot[0]); ms1_pat_start(&sng, now); }
+    else ms1_pat_start(&pat, now);
+}
 static volatile uint8_t ready;
 #define WARM_HOLD 140U   /* blocks of silence after start-up (about 0.4 s) */
 #define WARM_RAMP 35U    /* blocks of fade-in (about 0.1 s) */
@@ -134,8 +173,8 @@ void ms1_app_set_globals(const struct ms1_globals *g) { glob = *g; apply_globals
 unsigned ms1_app_modified(void) { return modified; }
 void ms1_app_edit(unsigned off, uint8_t v) { if (off < MS1_PROG_BYTES) { ms1_edit_byte(&synth, off, v); modified = 1; } }
 void ms1_app_note(unsigned n, unsigned v) { key(n, v); }
-void ms1_app_all_off(void) { pat.sounding = 0; ms1_arp_reset(&synth, &arp); ms1_all_notes_off(&synth); }   /* the pattern (if running) simply plays on with its next step */
-void ms1_app_pat_stop(void) { ms1_pat_stop(&pat, pat_note); }
+void ms1_app_all_off(void) { ms1_pat_forget(&pat); ms1_pat_forget(&sng); ms1_arp_reset(&synth, &arp); ms1_all_notes_off(&synth); }   /* the pattern (if running) simply plays on with its next step */
+void ms1_app_pat_stop(void) { ms1_pat_stop(&pat, pat_note); ms1_pat_stop(&sng, pat_note); }
 
 /* ---- MIDI input (routing task -> control task ring) ------------------------------------ */
 enum { RING = 64 };
@@ -182,7 +221,7 @@ static void drain_midi(void) {
 }
 
 /* ---- SysEx ------------------------------------------------------------------------------
- * 1. MS2000 "current program data dump" (F0 42 3g 58 40 <data> F7): loaded into the edit buffer.
+ * 1. Korg MS2000/microKORG "current program data dump" (F0 42 3g 58 40 <data> F7): loaded into the edit buffer.
  * 2. MS-1 command  F0 7D 'M' 'S' '1' cmd arg F7:  cmd 1 = store the edit buffer in slot arg,
  *    cmd 2 = select slot arg, cmd 6 = read the edit buffer (see below).  The reply is the same frame with cmd | 0x40 on success. */
 static uint8_t sx[1024];
@@ -252,8 +291,10 @@ static void handle_sysex(uint32_t now) {
 
 /* ---- control task --------------------------------------------------------------------- */
 void ms1_app_init(void) {
-    ms1_init(&synth, RATE); ms1_arp_init(&arp); ms1_pat_init(&pat);
-    { uint8_t r[MS1_PAT_BYTES]; if (ms1_pattern_load(r) != 0 || ms1_pat_unpack(&pat, r) != 0) ms1_pat_pack(&pat, r); memcpy(pat_saved, r, sizeof r); }   /* the saved pattern, or an empty one */
+    ms1_init(&synth, RATE); ms1_arp_init(&arp); ms1_pat_init(&pat); ms1_pat_init(&sng);
+    if (ms1_song_load(&song) != 0) { memset(&song, 0, sizeof song); song.len = 1; memset(song.reps, 1, sizeof song.reps); }   /* no song stored: one entry, slot 1, once */
+    song_saved = song; song_mod = 0; sp_pos = sp_rep = 0;
+    pat_load_slot(song.cur);   /* the slot edited last: its saved pattern, or an empty one */
     (void)ms1_globals_load(&glob); apply_globals();
     ms1_fx_attach(&synth.fx, malloc(MS1_FX_BYTES), MS1_FX_BYTES);   /* delay memory from the heap, not from the linked image; NULL leaves the effects off */
     ready = 1;
@@ -286,12 +327,15 @@ void ms1_app_poll(uint32_t now) {
     if (pc_pending >= 0) { int s = pc_pending; pc_pending = -1; ms1_app_select((unsigned)s); }
     if (want_valid && ms1_stage_program(&synth, want) == 0) want_valid = 0;
     ms1_control_tick(&synth);
-    ms1_pat_tick(&pat, now, pat_note);
-    ms1_pattern_hold(pat.run);   /* no flash write for the pattern while it plays; it is saved once it stops */
+    ms1_pat_tick(&pat, now, pat_note); ms1_pat_tick_w(&sng, now, pat_note, song_wrap);
+    const uint8_t running = pat.run || sng.run;
+    ms1_pattern_hold(running);   /* no flash write for patterns and the song while one plays; they are saved once it stops */
     if ((int32_t)(now - pat_chk) >= 50) {
         uint8_t r[MS1_PAT_BYTES]; pat_chk = now; ms1_pat_pack(&pat, r);
         pat_mod = memcmp(r, pat_saved, sizeof r) != 0;
-        if (pat_mod && glob.patAuto && !pat.run) { memcpy(pat_saved, r, sizeof r); ms1_pattern_save(r); pat_mod = 0; }   /* automatic: queued, written 0.8 s after the last change */
+        if (pat_mod && glob.patAuto && !running) { memcpy(pat_saved, r, sizeof r); ms1_pattern_save(pat_slot, r); pat_mod = 0; }   /* automatic: queued, written 0.8 s after the last change */
+        song_mod = memcmp(&song, &song_saved, offsetof(struct ms1_song, cur)) != 0;   /* the slot being edited is stored with the song but does not count as a change */
+        if ((song_mod || song.cur != song_saved.cur) && glob.patAuto && !running) { song_saved = song; ms1_song_save(&song); song_mod = 0; }
     }
     if (ms1_features(&synth) & MS1_FEAT_ARP) ms1_arp_tick(&synth, &arp, now);
     ms1_store_poll(now, 0);

@@ -29,7 +29,7 @@ footer{margin-top:26px;color:var(--mut);font-size:14px}
 </style></head><body><main>
 <p><a href="./">&larr; Firmware installer</a> &middot; <a href="bank.html">Bank uploader</a></p>
 <h1><span>/*MS1_NAME*/</span> patch export</h1>
-<p class="sub">Turn the program you are playing into a <code>.syx</code> file (loads on a Korg MS2000 or another /*MS1_NAME*/), a QR code, or a share link. Nothing is uploaded: the patch lives inside the link itself.</p>
+<p class="sub">Turn the program you are playing into a <code>.syx</code> file (loads on a Korg MS2000/microKORG or another /*MS1_NAME*/), a QR code, or a share link. Nothing is uploaded: the patch lives inside the link itself.</p>
 
 <section id="impsec" hidden><h2>Shared patch</h2><p id="impinfo"></p>
 <p style="color:var(--mut);font-size:14px">To hear it, connect your unit below, then send it. &ldquo;Send to unit&rdquo; replaces the program you are editing (not stored). To keep it, store it in a slot.</p>
@@ -69,13 +69,13 @@ function encode7(bytes){const o=[];for(let i=0;i<bytes.length;i+=7){const g=byte
 function decode7(s,pos,count){const o=new Uint8Array(count);for(let b=0;b<count;b++){const grp=Math.floor(b/7),w=b%7,p=pos+grp*8;o[b]=s[p+1+w]|(((s[p]>>w)&1)<<7);}return o}
 function parseBank(buf){
   const d=new Uint8Array(buf);
-  if(d[0]!==0xF0||d[1]!==0x42||(d[2]&0xF0)!==0x30||d[3]!==0x58)throw Error('Not a Korg MS2000 SysEx file');
+  if(d[0]!==0xF0||d[1]!==0x42||(d[2]&0xF0)!==0x30||d[3]!==0x58)throw Error('Not a Korg MS2000/microKORG SysEx file');
   if(d[4]===0x4C){const out=[];for(let p=0;p<128;p++){const bytes=new Uint8Array(PROG);
       for(let i=0;i<PROG;i++){const b=p*PROG+i,grp=Math.floor(b/7),w=b%7,pos=5+grp*8;
         if(pos+1+w>=d.length-1)throw Error('File is shorter than a full 128-program bank');
         bytes[i]=d[pos+1+w]|(((d[pos]>>w)&1)<<7);}out.push(bytes);}return out;}
   if(d[4]===0x40){if(d.length<297)throw Error('File is too short');return [decode7(d,5,PROG)];}
-  throw Error('Unsupported MS2000 dump type 0x'+d[4].toString(16));}
+  throw Error('Unsupported MS2000/microKORG dump type 0x'+d[4].toString(16));}
 const pname=p=>String.fromCharCode(...p.slice(0,12).map(c=>c>=32&&c<127?c:32)).trimEnd();
 const frame=p=>new Uint8Array([0xF0,0x42,0x30,0x58,0x40,...encode7(p),0xF7]);
 function checksum(p){let s=0;for(let i=0;i<PROG;i++)s=(s+p[i]*(i+1))>>>0;return ((s&0x1FFFFF)|0x200000)>>>0}

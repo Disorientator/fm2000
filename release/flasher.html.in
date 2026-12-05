@@ -69,7 +69,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid var(--line);color:v
 <div class="card"><h3>Built-in effects</h3><ul><li>Tempo-syncable stereo, cross and L/R delay</li><li>Chorus/Flanger, Ensemble and Phaser</li><li>Two-band EQ</li></ul></div>
 <div class="card"><h3>Arpeggiator and motion sequencer</h3><p>Six arpeggio types with latch, swing, range and gate. A 16-step, three-lane motion sequencer with a step editor on the white keys. Both follow external MIDI clock, and the sequencer is phase-locked to it.</p></div>
 <div class="card"><h3>See what you hear</h3><p>A colour display with live graphs of the filter response, envelopes, LFO shape and EQ curve, big readable values, and knob acceleration for quick sweeps.</p></div>
-<div class="card"><h3>MIDI and programs</h3><p>128 program slots with a name editor and store, delete and init. MS2000 program dumps load over SysEx, plus program change, pitch bend, mod wheel and MIDI channel, tune and transpose settings. Vocoder programs from the MS2000 are not supported.</p></div>
+<div class="card"><h3>MIDI and programs</h3><p>128 program slots with a name editor and store, delete and init. Korg MS2000/microKORG program dumps load over SysEx, plus program change, pitch bend, mod wheel and MIDI channel, tune and transpose settings. Vocoder programs from the MS2000/microKORG are not supported.</p></div>
 </div>
 
 <h2>Install</h2>
@@ -109,12 +109,12 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid var(--line);color:v
 <h2>Sounds and help</h2>
 <p class="warn"><b>Loud sounds are possible.</b> With high resonance, certain cutoff settings can produce very loud peaks. Turn your volume down before experimenting with cutoff and resonance, and take care with headphones.</p>
 <section class="install">
-<p style="margin:0 0 12px;color:var(--dim)">After installing, load a Korg MS2000 bank file (<code>.syx</code>) into the 128 program slots and pick programs from the list. A bank of 64 <b>/*MS1_NAME*/ presets</b> (leads, pads, keys, plucks, arps and sequences) is included for the first four banks, A to D. The firmware itself contains no sounds.</p>
+<p style="margin:0 0 12px;color:var(--dim)">After installing, load a Korg MS2000/microKORG bank file (<code>.syx</code>) into the 128 program slots and pick programs from the list. A bank of 64 <b>/*MS1_NAME*/ presets</b> (leads, pads, keys, plucks, arps and sequences) is included for the first four banks, A to D. The firmware itself contains no sounds.</p>
 <div class="row"><a href="bank.html"><button type="button" class="primary">Open the bank uploader</button></a> <a href="export.html"><button type="button">Export / share a patch</button></a> <a href="help.html"><button type="button">Help and usage</button></a></div>
 </section>
 
 <footer>
-<p>/*MS1_NAME*/ is an unofficial community firmware. It is not affiliated with, endorsed by or supported by M-VAVE or Korg. M-VAVE and FM-1 are trademarks of their owners; MS2000 is a trademark of Korg Inc., used here only to describe what the sound is modelled on. No Korg ROM data is included or used. No warranty. You install it at your own risk, and M-VAVE&rsquo;s own updater can always take the unit back to the original firmware.</p>
+<p>/*MS1_NAME*/ is an unofficial community firmware. It is not affiliated with, endorsed by or supported by M-VAVE or Korg. M-VAVE and FM-1 are trademarks of their owners; MS2000 and microKORG are trademarks of Korg Inc., used here only to describe what the sound is modelled on. No Korg ROM data is included or used. No warranty. You install it at your own risk, and M-VAVE&rsquo;s own updater can always take the unit back to the original firmware.</p>
 <details><summary>Licences, third-party notices and source</summary><pre>/*MS1_NOTICES*/</pre>
 <p style="margin:10px 0 0;font-size:13px">Licences and sources: <a href="/*MS1_SOURCE_URL*/">source code for this release</a></p></details>
 </footer>

@@ -27,7 +27,7 @@ footer{margin-top:26px;color:var(--mut);font-size:14px}
 </style></head><body><main>
 <p><a href="./">&larr; Firmware installer</a> &middot; <a href="export.html">Patch export</a></p>
 <h1><span>/*MS1_NAME*/</span> bank uploader</h1>
-<p class="sub">Sends the programs of a Korg MS2000 bank file (<code>.syx</code>) to an FM-1 running /*MS1_NAME*/, one at a time, and stores each in its slot. You can also load the 64 included <b>/*MS1_NAME*/ presets</b> (leads, pads, keys, plucks, arpeggios and motion sequences), or use your own files. Vocoder programs are not compatible with /*MS1_NAME*/ and will not play correctly. Chrome or Edge, USB connected.</p>
+<p class="sub">Sends the programs of a Korg MS2000/microKORG bank file (<code>.syx</code>) to an FM-1 running /*MS1_NAME*/, one at a time, and stores each in its slot. You can also load the 64 included <b>/*MS1_NAME*/ presets</b> (leads, pads, keys, plucks, arpeggios and motion sequences), or use your own files. Vocoder programs are not compatible with /*MS1_NAME*/ and will not play correctly. Chrome or Edge, USB connected.</p>
 
 <section><h2>1 · Bank file</h2>
 <p style="margin:0 0 8px;color:var(--mut);font-size:14px">Choose a bank file, then click a program name in the list to select (hear) that slot on the unit.</p>
@@ -61,7 +61,7 @@ function encode7(bytes){const o=[];for(let i=0;i<bytes.length;i+=7){const g=byte
 function decode7(s,pos,count){const o=new Uint8Array(count);for(let b=0;b<count;b++){const grp=Math.floor(b/7),w=b%7,p=pos+grp*8;o[b]=s[p+1+w]|(((s[p]>>w)&1)<<7);}return o}
 function parseBank(buf){
   const d=new Uint8Array(buf);
-  if(d[0]!==0xF0||d[1]!==0x42||(d[2]&0xF0)!==0x30||d[3]!==0x58)throw Error('Not a Korg MS2000 SysEx file');
+  if(d[0]!==0xF0||d[1]!==0x42||(d[2]&0xF0)!==0x30||d[3]!==0x58)throw Error('Not a Korg MS2000/microKORG SysEx file');
   if(d[4]===0x4C){ // all-program dump
     const out=[];for(let p=0;p<NPROG;p++){
       const bytes=new Uint8Array(PROG);
@@ -71,7 +71,7 @@ function parseBank(buf){
       out.push(bytes);}
     return out;}
   if(d[4]===0x40){return [decode7(d,5,PROG)];}
-  throw Error('Unsupported MS2000 dump type 0x'+d[4].toString(16));
+  throw Error('Unsupported MS2000/microKORG dump type 0x'+d[4].toString(16));
 }
 const name=p=>String.fromCharCode(...p.slice(0,12).map(c=>c>=32&&c<127?c:32));
 const label=i=>String.fromCharCode(65+(i>>4))+String((i&15)+1).padStart(2,'0');

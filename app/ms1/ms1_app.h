@@ -31,6 +31,15 @@ struct ms1_pat;   /* pattern player (ms1_pat.h): the panel edits it directly, bo
 struct ms1_pat *ms1_app_pat(void);
 int ms1_app_pat_modified(void);            /* the pattern differs from the stored one */
 void ms1_app_pat_save(uint32_t now_ms);    /* store it now */
+const struct ms1_pat *ms1_app_player(void);   /* the song player (its sounding notes light the keys) */
+struct ms1_song; struct ms1_song *ms1_app_song(void);   /* the song: the panel edits it directly */
+unsigned ms1_app_pat_slot(void);            /* the pattern slot being edited, 0..7 */
+void ms1_app_pat_select(unsigned slot);     /* edit another slot (what was edited stays stored) */
+int ms1_app_song_modified(void);
+void ms1_app_song_save(uint32_t now_ms);
+int ms1_app_running(void);                  /* a pattern or the song plays */
+int ms1_app_song_pos(void);                 /* entry of the song playing now, -1 when the song does not play */
+int ms1_app_play_step(void);                /* step of the pattern being edited that plays now, -1 when it does not */
 void ms1_app_pat_stop(void);
 void ms1_app_pat_toggle(uint32_t now_ms);   /* start / stop; stopping releases its note */
 /* One-line status message with a 2.5 s lifetime; NULL when none. */

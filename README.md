@@ -1,6 +1,6 @@
 # FM-2000 for the M-VAVE FM-1
 
-**FM-2000** is an unofficial community firmware that turns the M-VAVE FM-1 into a virtual-analog synthesizer in the style of the Korg MS2000. It loads MS2000 program dumps, has two timbres, a motion sequencer, an arpeggiator and effects, and keeps 128 programs in the unit's flash. It is built on M-VAVE's open SDK, [fm1_open](https://github.com/m-vave/fm1_open).
+**FM-2000** is an unofficial community firmware that turns the M-VAVE FM-1 into a virtual-analog synthesizer in the style of the Korg MS2000. It loads Korg MS2000/microKORG program dumps, has two timbres, a motion sequencer, an arpeggiator and effects, and keeps 128 programs in the unit's flash. It is built on M-VAVE's open SDK, [fm1_open](https://github.com/m-vave/fm1_open).
 
 Not affiliated with M-VAVE or Korg. Installing is at your own risk; M-VAVE's own updater can always take the unit back to the original firmware.
 
@@ -9,7 +9,7 @@ Not affiliated with M-VAVE or Korg. Installing is at your own risk; M-VAVE's own
 | | |
 |---|---|
 | **Install the firmware** | [Flasher](https://fm2000.disorientator.workers.dev/) |
-| **Load sounds** (64 included presets, or any MS2000 bank you own) | [Bank uploader](https://fm2000.disorientator.workers.dev/bank.html) |
+| **Load sounds** (64 included presets, or any Korg MS2000/microKORG bank you own) | [Bank uploader](https://fm2000.disorientator.workers.dev/bank.html) |
 | **Export or share a patch** (`.syx`, QR code, link) | [Patch export](https://fm2000.disorientator.workers.dev/export.html) |
 | **Controls and pages** | [Help and usage](https://fm2000.disorientator.workers.dev/help.html) |
 
@@ -40,18 +40,18 @@ The pages need a Chromium-based browser (Chrome or Edge) over HTTPS, because the
 - Two-page arpeggiator with tempo, type, range, gate, resolution, swing, latch and target.
 - 16-step, 3-lane motion sequencer with a step editor and smoothing.
 - Both follow the incoming MIDI clock (Internal, External or Auto).
-- Pattern player (REC): a note roll of 1 to 64 steps (shown 16 at a time, the title shows the page, and the roll follows the playing step) for auditioning a patch without holding keys. The keys light up for each sounding pattern note. Step entry from the keys, per-step note length, pattern length and tempo (internal tempo only). The pattern starts empty and is saved automatically by default (a moment after you stop editing, and only while it is not playing), so it is still there after a power cycle. SAVE on the pattern page stores it on demand (press twice), and the second GLO page can switch auto-save to Manual. It is stored separately from the programs.
+- Pattern player (REC): a note roll of 1 to 64 steps (shown 16 at a time, the title shows the page, and the roll follows the playing step) for auditioning a patch without holding keys. The keys light up for each sounding pattern note. Step entry from the keys, per-step note length, pattern length and tempo (internal tempo only). Notes can overlap: a note keeps sounding for its own length while later notes start (up to four at once), and the ALGORITHM knob nudges the note on the cursor up to half a step early or late. There are 32 pattern slots (SELECT picks the slot on the pattern page), and a song mode: click REC again for the Song page, a chain of up to 64 entries (slot and 1 to 16 repeats) that PLAY/STOP plays, looping or once (a GLO setting). The patterns start empty and are saved automatically by default (a moment after you stop editing, and only while it is not playing), so it is still there after a power cycle. SAVE on the pattern page stores it on demand (press twice), and the second GLO page can switch auto-save to Manual. It is stored separately from the programs.
 - Button lights show the state by brightness: idle buttons glow dim, the button of the current page, a held button, ARP and SEQ when on, and PLAY/STOP while the pattern runs are at full brightness, REC blinks in record mode, and OCT- and OCT+ are half bright one octave from the centre and full two octaves away.
 
 **Programs and MIDI**
 - 128 programs stored in flash, with rename, store-to, delete and init. Quick save is press SAVE twice.
-- Loads Korg MS2000 single-program dumps and whole banks over SysEx (USB, DIN or BLE MIDI).
+- Loads Korg MS2000/microKORG single-program dumps and whole banks over SysEx (USB, DIN or BLE MIDI).
 - Responds to notes, program change, pitch bend and controllers such as the mod wheel. MIDI channel, master tune and transpose are in the global settings.
 - Patch overview (hold GLO): two read-only pages that show the whole patch at a glance, the audio path (oscillators, mixer, filter, amp, effects) and the modulation (LFOs, envelopes, virtual patches). ALGORITHM switches between them, the block you edited last is framed in orange, and blocks that are off are greyed.
-- Patch export: read the program you are playing out of the unit and turn it into a `.syx` file (for an MS2000 or another FM-2000), a QR code or a share link.
+- Patch export: read the program you are playing out of the unit and turn it into a `.syx` file (for a Korg MS2000/microKORG or another FM-2000), a QR code or a share link.
 
 **Not supported**
-- The MS2000 vocoder. Vocoder programs are refused.
+- The MS2000/microKORG vocoder. Vocoder programs are refused.
 
 ## Build from source (Windows)
 
@@ -59,7 +59,7 @@ The pages need a Chromium-based browser (Chrome or Edge) over HTTPS, because the
 2. Copy this project's files over it and run `powershell -ExecutionPolicy Bypass -File Install-MS1.ps1 -Sdk C:\path\to\fm1_open`. This moves the old application files to `app-groove-backup\`; nothing is deleted.
 3. Build from the `sdk` folder: `.\Build.ps1 -FirmwareOnly -Toolchain 'C:\JL\pi32'`.
 4. Run `.\Preflight-MS1.ps1`, and read `docs\MS1-SAFE-FLASHING.md` before flashing. It explains the routine, safe mode (`Set-MS1-Features.ps1`) and how to recover a unit that will not boot.
-5. Build the release site (flasher, bank uploader, patch export, help) with `.\Make-MS1-Release.ps1 -ProductName 'FM-2000' -Version '1.1.5' -SiteUrl 'https://fm2000.disorientator.workers.dev'`. The output is in `build\ms1-release`, ready for any static host.
+5. Build the release site (flasher, bank uploader, patch export, help) with `.\Make-MS1-Release.ps1 -ProductName 'FM-2000' -Version '1.2.0' -SiteUrl 'https://fm2000.disorientator.workers.dev'`. The output is in `build\ms1-release`, ready for any static host.
 
 FM-2000 is the product name; the source uses the internal codename "MS1" (`app/ms1/`, `Make-MS1-Release.ps1`, and the `MS1` SysEx ID).
 
@@ -81,7 +81,7 @@ FM-2000 is the product name; the source uses the internal codename "MS1" (`app/m
 ## SysEx reference
 
 Programs reach the device through SysEx, one program at a time because the SDK hook accepts at most 1024 bytes:
-1. MS2000 "current program data dump" `F0 42 3g 58 40 <data> F7` loads the edit buffer.
+1. Korg MS2000/microKORG "current program data dump" `F0 42 3g 58 40 <data> F7` loads the edit buffer.
 2. `F0 7D 4D 53 31 01 <slot> F7` stores the edit buffer in slot 0-127; the device answers `... 41 <slot> F7`.
 3. `F0 7D 4D 53 31 02 <slot> F7` selects a slot (`... 42 <slot> F7`). MIDI Program Change 0-127 also selects.
 4. `F0 7D 4D 53 31 06 <n> F7` reads the edit buffer out for the export page: n = 0..126 returns

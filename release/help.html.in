@@ -35,14 +35,14 @@ footer{margin-top:36px;padding-top:18px;border-top:1px solid var(--line);color:v
 <p><a href="./">&larr; Firmware installer</a> &middot; <a href="bank.html">Bank uploader</a> &middot; <a href="export.html">Patch export</a></p>
 <h1><span>/*MS1_NAME*/</span> help and usage</h1>
 <p class="sub">A quick guide to the controls, the display and the first steps. Names in capitals are the labels printed on the FM-1.</p>
-<nav><a href="#start">First steps</a><a href="#screen">The display</a><a href="#controls">Buttons and knobs</a><a href="#pages">Parameter pages</a><a href="#programs">Saving programs</a><a href="#seq">Arpeggiator and sequencer</a><a href="#pattern">Pattern player</a><a href="#midi">MIDI</a><a href="#tips">Notes</a></nav>
+<nav><a href="#start">First steps</a><a href="#screen">The display</a><a href="#controls">Buttons and knobs</a><a href="#pages">Parameter pages</a><a href="#programs">Saving programs</a><a href="#seq">Arpeggiator and sequencer</a><a href="#pattern">Pattern player</a><a href="#song">Song mode</a><a href="#midi">MIDI</a><a href="#tips">Notes</a></nav>
 
 <div class="note" style="border-left-color:var(--red)"><b>Loud sounds are possible.</b> With high resonance, certain cutoff settings can produce very loud peaks, especially on low-frequency or noisy sounds. Turn your volume down before experimenting with cutoff and resonance, and use caution with headphones to protect your hearing and your speakers.</div>
 
 <h2 id="start">First steps</h2>
 <div class="card"><ol>
 <li>Install the firmware with the <a href="./">installer page</a>. The firmware comes without factory sounds.</li>
-<li>Load sounds: open the <a href="bank.html">bank uploader</a> and load the 64 included presets into locations A01 to D16, or send a Korg MS2000 bank file (<code>.syx</code>) that you own.</li>
+<li>Load sounds: open the <a href="bank.html">bank uploader</a> and load the 64 included presets into locations A01 to D16, or send a Korg MS2000/microKORG bank file (<code>.syx</code>) that you own.</li>
 <li>Choose a program with the <b>SELECT</b> knob (one program per click). The <b>PRESETS</b> knob jumps 16 programs at a time, which is one bank (A to H, 16 programs each). On the sequencer step editor and the Pattern page it moves the step cursor instead.</li>
 <li>Play the keys. <b>OCT+</b> shifts the keyboard up and <b>OCT-</b> brings it back down.</li>
 <li>Turn <b>KNOB 1&ndash;4</b> to edit the four values shown on screen. Press <b>SAVE</b> twice to store the change (see Saving programs).</li>
@@ -75,7 +75,7 @@ footer{margin-top:36px;padding-top:18px;border-top:1px solid var(--line);color:v
 <tr><td>HOME</td><td>Back to the filter page</td><td>&ndash;</td></tr>
 <tr><td>OCT- / OCT+</td><td>OCT+ shifts the keyboard up (up to four octaves), OCT- brings it back down. In record mode on the Pattern page: OCT- deletes the note on the cursor step and OCT+ inserts one, each moving on to the next step</td><td>&ndash;</td></tr>
 <tr><td>PLAY/STOP</td><td>Starts or stops the pattern</td><td>All notes off</td></tr>
-<tr><td>REC</td><td>Pattern page</td><td>Record mode on or off (Pattern page)</td></tr>
+<tr><td>REC</td><td>Pattern page; pressed again on the Pattern or Song page, it switches to the other one</td><td>Record mode on or off (Pattern page)</td></tr>
 </table></div>
 <p class="sub">Holding a button for its second, third or fourth page works the same way: each further hold moves on to the next page in that group. The ALGORITHM knob stays inside the group you are in. For example, in the EDIT group it cycles through the six sound pages, and in the FX group through delay, mod FX and EQ.</p>
 
@@ -95,13 +95,14 @@ footer{margin-top:36px;padding-top:18px;border-top:1px solid var(--line);color:v
 <tr><td>EQ</td><td>Hi Freq, Hi Gain, Lo Freq, Lo Gain; live curve</td></tr>
 <tr><td>Arpeggiator 1 / 2</td><td>Tempo, Type, Range, Gate / Resolution, Swing, Latch, Target</td></tr>
 <tr><td>Sequencer 1 / 2</td><td>Resolution, Last Step, Type, Key Sync / Loop, Lane 1, Lane 2, Lane 3 (the knob each lane moves)</td></tr>
-<tr><td>Pattern (REC)</td><td>Note (of the selected step), Length (of that note, in steps), Steps (pattern length), Tempo</td></tr>
+<tr><td>Pattern (REC)</td><td>Note (of the selected step), Length (of that note, in steps), Steps (pattern length), Tempo; ALGORITHM nudges the note on the cursor earlier or later; SELECT picks the pattern slot (P1 to P32)</td></tr>
+<tr><td>Song (REC, second click)</td><td>Slot (of the entry under the cursor), Repeat, Length (entries in the song), Play (Song or Pattern)</td></tr>
 <tr><td>Program mode (hold SEL)</td><td>Mode (Single, Split, Layer), Voices (how the four voices are shared between the timbres: 1+3, 2+2, 3+1), Split At (the split key, shown as a note name)</td></tr>
 <tr><td>Voice 1 / 2 (hold SEL again)</td><td>Assign (Mono, Poly, Unison), Trigger, Priority, Unison Detune / Tune, Bend, Transpose, Vibrato</td></tr>
 <tr><td>Virtual patches (hold EDIT)</td><td>Source, Dest, Intensity for patches 1 to 4</td></tr>
 <tr><td>Global (GLO)</td><td>MIDI channel, Tune, Transpose, Clock (Internal, External or Auto)</td></tr>
 <tr><td>Patch overview (hold GLO)</td><td>Two read-only pages that show the whole patch at a glance. The first is the audio path: oscillators, noise, mixer, filter, amp, mod FX, delay and EQ with their main values. The second is the modulation: LFO 1 and 2, the filter and amp envelopes and the four virtual patches. The ALGORITHM knob switches between them. The block you edited last has an orange frame; blocks that are off (noise at 0, a flat EQ, a virtual patch with no intensity) are greyed. The knobs change nothing on these pages.</td></tr>
-<tr><td>System (GLO, second page)</td><td>Pattern save (Auto or Manual; turn KNOB 1 to change it), then Peak DSP load, Overruns and Firmware version (read only)</td></tr>
+<tr><td>System (GLO, second page)</td><td>Pattern save (Auto or Manual; turn KNOB 1 to change it), then Song mode (Loop or Once; KNOB 2), Peak DSP load, Overruns and Firmware version (read only)</td></tr>
 </table></div>
 
 <h2 id="programs">Saving programs</h2>
@@ -123,24 +124,33 @@ footer{margin-top:36px;padding-top:18px;border-top:1px solid var(--line);color:v
 <h2 id="pattern">Pattern player</h2>
 <div class="card"><ul>
 <li>The pattern player is for trying out a sound without holding keys. Press <b>REC</b> to open the Pattern page, which shows a note roll of 16 steps at a time (two octaves; it scrolls by an octave when the note you are editing leaves the view). The pattern starts empty.</li>
-<li>The <b>PRESETS</b> knob moves the cursor along the steps. <b>KNOB 1</b> sets the note of the cursor step (turn down past the lowest note for a rest). <b>KNOB 2</b> sets the length of that note in steps: a note lasts until its length, the next note or the end of the pattern, so a long note shows as a longer bar (on a rest it shows &ldquo;--&rdquo;). <b>KNOB 3</b> sets the pattern length (1 to 64 steps; a pattern longer than 16 steps is shown in pages of 16, the title shows the page, for example PATTERN 2/4, the cursor moves from page to page, and while the pattern plays the roll follows the playing step) and <b>KNOB 4</b> the tempo (40 to 240 BPM; the pattern does not follow MIDI clock).</li>
+<li>The <b>PRESETS</b> knob moves the cursor along the steps. <b>KNOB 1</b> sets the note of the cursor step (turn down past the lowest note for a rest). <b>KNOB 2</b> sets the length of that note in steps: a note lasts for its length even when other notes start in the meantime, so notes can overlap (up to 4 sound at once; a fifth cuts the oldest), a long note shows as a longer bar, and a note can be as long as the whole pattern, in which case it rings on into the next pass (on a rest the length shows &ldquo;--&rdquo;). <b>ALGORITHM</b> nudges the note on the cursor step in eighths of a step, from half a step early to half a step late: the bar moves to show it, and the note starts earlier or later than the grid (nothing on a rest). A note that is nudged early on the first step starts at once. <b>KNOB 3</b> sets the pattern length (1 to 64 steps; a pattern longer than 16 steps is shown in pages of 16, the title shows the page, for example PATTERN 2/4, the cursor moves from page to page, and while the pattern plays the roll follows the playing step) and <b>KNOB 4</b> the tempo (40 to 240 BPM; the pattern does not follow MIDI clock).</li>
 <li><b>PLAY/STOP:</b> a short press starts or stops the pattern. Holding it (half a second) switches all playing notes off. The pattern keeps playing while you edit other pages or change programs, and it plays through the arpeggiator if that is on. Notes from the keys or MIDI IN play along with it.</li>
 <li><b>Key lights:</b> while the pattern plays, the key of each sounding pattern note lights up, as if you were pressing it. Notes outside the keyboard&rsquo;s current octave range have no key to light (change the octave with OCT-/OCT+ to bring them into range). With the arpeggiator on, the keys show the pattern notes, not the arpeggio.</li>
 <li><b>Entering notes:</b> keys only play notes, unless record mode is on. Hold <b>REC</b> for half a second to switch record mode on or off; <b>PAT</b> turns red while it is on. In record mode, pressing a key puts its note into the cursor step and moves on. <b>OCT-</b> deletes the note on the cursor step and moves to the next step (so repeated clicks clear a run of steps). <b>OCT+</b> inserts a note there (the pitch you used last) if the step is empty, and moves to the next step (a step that already has a note keeps it). Outside record mode OCT-/OCT+ change the keyboard octave as usual. Record mode ends when you leave the page.</li>
-<li><b>Saving the pattern:</b> there is one pattern for the whole unit. It is stored separately from the programs and is not part of a <code>.syx</code> export. By default it is saved automatically about a second after you stop editing (not while it is playing; it is written once you stop it) and it is loaded again at power-on. A star after PATTERN (<b>PATTERN *</b>) means the pattern has changes that are not stored yet.</li>
-<li><b>SAVE on the Pattern page</b> stores the pattern (press it twice; it also works while the pattern plays). On every other page SAVE still stores the program.</li>
+<li><b>Pattern slots:</b> there are 32 pattern slots, P1 to P32 (the title shows the one you are editing, for example PATTERN P3). Turn <b>SELECT</b> on the Pattern page to move between them (a fast turn moves several slots, and it wraps around); on this page SELECT picks the slot instead of the program (change the program on any other page, the pattern keeps playing). Each slot keeps its own notes, length and tempo, and what you edited in a slot stays when you move on.</li>
+<li><b>Saving the patterns:</b> the patterns are stored separately from the programs and are not part of a <code>.syx</code> export. By default it is saved automatically about a second after you stop editing (not while it is playing; it is written once you stop it) and it is loaded again at power-on. A star after the title means the pattern has changes that are not stored yet.</li>
+<li><b>SAVE on the Pattern page</b> stores the pattern, and on the Song page the pattern and the song (press it twice; it also works while playing). On every other page SAVE still stores the program.</li>
 <li><b>Manual saving:</b> press <b>GLO</b> twice to reach the system page and turn <b>KNOB 1</b> to switch <i>Pattern save</i> from Auto to Manual. Edits are then kept only until you press SAVE on the Pattern page, and are lost at power-off if you do not.</li>
+</ul></div>
+<h2 id="song">Song mode</h2>
+<div class="card"><ul>
+<li>A song plays the pattern slots one after another. <b>Click REC</b> on the Pattern page to open the Song page (click again to go back; holding REC still switches record mode on the Pattern page). The page lists the entries of the song, seven at a time; each entry is a pattern slot and a number of repeats, for example <i>02 P3 x2</i>.</li>
+<li><b>PRESETS</b> moves the cursor along the entries. <b>KNOB 1</b> (or <b>SELECT</b>) sets the pattern slot of the entry, <b>KNOB 2</b> its repeats (1 to 16), <b>KNOB 3</b> the length of the song (1 to 64 entries; new entries copy the last one) and <b>KNOB 4</b> whether PLAY/STOP plays the <i>Song</i> or just the <i>Pattern</i> you are editing.</li>
+<li><b>Playing:</b> with <i>Song</i> selected, PLAY/STOP starts the song from the first entry. Each pattern plays at its own tempo, and notes that are still sounding at a change ring on into the next pattern. A green mark shows the entry playing. An entry on the slot you are editing plays what is on the Pattern page right now, other slots play as they were stored, and an empty slot is silent.</li>
+<li><b>At the end:</b> the song starts again from the first entry (<i>Loop</i>), or stops (<i>Once</i>; the notes ring out). Choose with <b>KNOB 2</b> on the second GLO page, <i>Song mode</i>.</li>
+<li>The song is saved with the patterns, in the same way (automatically when nothing is playing, or with SAVE on the Song page), and comes back at power-on, together with the pattern slot you were editing. It is not part of a <code>.syx</code> export. The unit does not change programs between entries.</li>
 </ul></div>
 
 <h2 id="midi">MIDI</h2>
 <div class="card"><ul>
 <li>Set the MIDI channel in the global settings (GLO). The unit responds to notes, program change, pitch bend and controller messages such as the mod wheel.</li>
-<li>Korg MS2000 program dumps (<code>.syx</code>) load over SysEx. Use the <a href="bank.html">bank uploader</a> for whole banks. To get a program <i>out</i> of the unit, use the <a href="export.html">patch export page</a>: it reads the program you are playing and gives you a <code>.syx</code> file (for an MS2000 or another FM-2000), a QR code and a share link. Scanning a QR code on a phone opens the page with the patch loaded.</li>
+<li>Korg MS2000/microKORG program dumps (<code>.syx</code>) load over SysEx. Use the <a href="bank.html">bank uploader</a> for whole banks. To get a program <i>out</i> of the unit, use the <a href="export.html">patch export page</a>: it reads the program you are playing and gives you a <code>.syx</code> file (for an MS2000 or another FM-2000), a QR code and a share link. Scanning a QR code on a phone opens the page with the patch loaded.</li>
 <li>Master tune (&plusmn;50 cents) and transpose (&plusmn;12 semitones) are also in the global settings.</li>
 </ul></div>
 
 <h2 id="tips">Notes</h2>
-<div class="note">Vocoder programs from the MS2000 are not supported. DWGS waves are approximations generated by the firmware; they do not come from Korg's ROM and do not sound identical to the original.</div>
+<div class="note">Vocoder programs from the MS2000/microKORG are not supported. DWGS waves are approximations generated by the firmware; they do not come from Korg's ROM and do not sound identical to the original.</div>
 <div class="note"><b>Button lights:</b> idle buttons glow dim. The button of the page you are on, a button you are holding, ARP and SEQ when they are on, and PLAY/STOP while the pattern plays are at full brightness. REC blinks while record mode is on. OCT- and OCT+ are half bright when the keys are one octave away from the centre and full when they are two octaves away.</div>
 <div class="note">Hold times are about half a second. If a page opens when you only wanted to switch something on or off, release the button a little sooner.</div>
 <footer>/*MS1_NAME*/ is an unofficial community firmware, not affiliated with M-VAVE or Korg. Installing is at your own risk. M-VAVE&rsquo;s own updater can always take the unit back to the original firmware.</footer>

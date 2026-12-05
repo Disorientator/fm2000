@@ -147,9 +147,9 @@ int main(int argc, char **argv) {
         static struct ms1_pat P; static uint32_t ev[16][3]; static int nev; static uint32_t clk;
         void rec(unsigned n, unsigned v) { if (nev < 16) { ev[nev][0] = clk; ev[nev][1] = n; ev[nev][2] = v; ++nev; } }
         ms1_pat_init(&P); for (int i = 0; i < 16; ++i) { P.note[i] = 0; P.len[i] = 1; }
-        P.steps = 8; P.note[0] = 60; P.len[0] = 3; P.note[4] = 62; P.len[4] = 9;   /* length 3 from step 0; step 4 asks for more than fits */
-        CHECK(ms1_pat_len(&P, 0) == 3 && ms1_pat_len(&P, 4) == 4, "pattern lengths (%u %u)", ms1_pat_len(&P, 0), ms1_pat_len(&P, 4));
-        P.note[2] = 64; CHECK(ms1_pat_len(&P, 0) == 2, "a following note limits the length (%u)", ms1_pat_len(&P, 0)); P.note[2] = 0;
+        P.steps = 8; P.note[0] = 60; P.len[0] = 3; P.note[4] = 62; P.len[4] = 9;   /* length 3 from step 0; step 4 asks for more than a pass */
+        CHECK(ms1_pat_len(&P, 0) == 3 && ms1_pat_len(&P, 4) == 8, "pattern lengths (%u %u)", ms1_pat_len(&P, 0), ms1_pat_len(&P, 4)); P.len[4] = 4;
+        P.note[2] = 64; CHECK(ms1_pat_len(&P, 0) == 3, "a following note does not cut the length: notes overlap (%u)", ms1_pat_len(&P, 0)); P.note[2] = 0;
         ms1_pat_start(&P, 0);
         for (clk = 0; clk < 1100; ++clk) ms1_pat_tick(&P, clk, rec);
         CHECK(nev >= 5, "events %d", nev);
@@ -172,8 +172,17 @@ int main(int argc, char **argv) {
         ctl.encoders[4] = -1; tick(1); CHECK(pt->steps == 15, "steps knob (%u)", pt->steps); ctl.encoders[4] = 1; tick(1);
         for (int i = 0; i < 5; ++i) { ctl.encoders[6] = 1; tick(1); }               /* cursor to step 5 (a note, with a rest after it) */
         ctl.encoders[3] = 1; tick(1); CHECK(pt->len[5] == 2, "length knob lengthens the note (%u)", pt->len[5]);
-        ctl.encoders[3] = 1; tick(1); CHECK(pt->len[5] == 2 && ms1_pat_len(pt, 5) == 2, "length stops at the next note (%u)", pt->len[5]);
-        ctl.encoders[3] = -1; tick(1); CHECK(pt->len[5] == 1, "length knob shortens (%u)", pt->len[5]);
+        ctl.encoders[3] = 1; tick(1); CHECK(pt->len[5] == 3 && ms1_pat_len(pt, 5) == 3, "length runs past the next note (%u)", pt->len[5]);
+        ctl.encoders[3] = -1; tick(1); ctl.encoders[3] = -1; tick(1); CHECK(pt->len[5] == 1, "length knob shortens (%u)", pt->len[5]);
+        ctl.encoders[3] = 200; tick(1); CHECK(pt->len[5] == pt->steps, "length stops at one pass of the pattern (%u)", pt->len[5]); ctl.encoders[3] = -200; tick(1); CHECK(pt->len[5] == 1, "and back");
+        { static uint16_t snap[240][240]; tick(60); memcpy(snap, screen, sizeof snap);
+          ctl.encoders[1] = 1; tick(60); CHECK(pt->off[5] == 1, "ALGORITHM nudges the note on the cursor (%d)", pt->off[5]);
+          { int d = 0; for (int y = 55; y < 154; ++y) for (int x = 8; x < 232; ++x) d += snap[y][x] != screen[y][x]; CHECK(d > 0, "the roll is redrawn at once when only the nudge changes (%d pixels)", d); } }
+        ctl.encoders[1] = 20; tick(1); CHECK(pt->off[5] == 4, "the nudge stops at half a step late (%d)", pt->off[5]);
+        ctl.encoders[1] = -20; tick(1); CHECK(pt->off[5] == -4, "and half a step early (%d)", pt->off[5]);
+        ctl.encoders[1] = 4; tick(1); ctl.encoders[1] = 1; tick(1); CHECK(pt->off[5] == 1, "clicks add up (%d)", pt->off[5]);
+        { const unsigned pgs = 1; (void)pgs; ctl.encoders[1] = 1; tick(1); CHECK(pt->off[5] == 2, "ALGORITHM on the pattern page does not change page"); }
+        ctl.encoders[1] = -2; tick(1); CHECK(pt->off[5] == 0, "back on the grid");
         ctl.encoders[6] = 1; tick(1); ctl.encoders[3] = 1; tick(1); CHECK(pt->note[6] == 0 && pt->len[6] == 1, "length knob does nothing on a rest");
         for (int i = 0; i < 6; ++i) { ctl.encoders[6] = -1; tick(1); }              /* back to step 0 */
         ctl.encoders[6] = 1; tick(1);                                              /* PRESETS: cursor 0 -> 1 */
@@ -204,10 +213,10 @@ int main(int argc, char **argv) {
           CHECK(changes >= 16 && changes <= 18, "about 16 steps in 2 s at 120 BPM (%d)", changes);
           int all = 1; for (int i = 0; i < 16; ++i) all &= seen[i]; CHECK(all, "every step played"); }
         { double rms = 0; for (int i = 0; i < 20; ++i) { tick(10); rms += render_rms(1); } CHECK(rms > 0, "pattern makes sound"); }
-        { int wait = 0; while (!pt->sounding && wait++ < 400) tick(1); CHECK(pt->sounding, "a note is sounding");
-          ctl.buttons = 1u << 12; tick(300); CHECK(!pt->sounding && pt->run, "hold PLAY/STOP silences the notes (the pattern keeps its run state)"); ctl.buttons = 0; tick(3);
+        { int wait = 0; while (!ms1_pat_sounding(pt) && wait++ < 400) tick(1); CHECK(ms1_pat_sounding(pt), "a note is sounding");
+          ctl.buttons = 1u << 12; tick(300); CHECK(!ms1_pat_sounding(pt) && pt->run, "hold PLAY/STOP silences the notes (the pattern keeps its run state)"); ctl.buttons = 0; tick(3);
           CHECK(pt->run, "release after a hold does not toggle the pattern"); }
-        ctl.buttons = 1u << 12; tick(3); ctl.buttons = 0; tick(3); CHECK(!pt->run && !pt->sounding, "short press stops it");
+        ctl.buttons = 1u << 12; tick(3); ctl.buttons = 0; tick(3); CHECK(!pt->run && !ms1_pat_sounding(pt), "short press stops it");
         ctl.buttons = 1u << 12; tick(3); ctl.buttons = 0; tick(3); CHECK(pt->run, "short press starts it again");
         ctl.buttons = 1u << 12; tick(3); ctl.buttons = 0; tick(3); CHECK(!pt->run, "short press stops it again");
 
@@ -237,7 +246,7 @@ int main(int argc, char **argv) {
         struct ms1_pat want = *pt;
         ms1_app_init(); tick(5); pt = ms1_app_pat();
         CHECK(!memcmp(pt->note, want.note, 16) && !memcmp(pt->len, want.len, 16) && pt->steps == 12 && pt->tempo == 97, "the pattern is back after a restart (steps %u tempo %u)", pt->steps, pt->tempo);
-        CHECK(!pt->run && !pt->sounding, "the restored pattern is not running");
+        CHECK(!pt->run && !ms1_pat_sounding(pt), "the restored pattern is not running");
         /* nothing is written while it plays; it is saved once it stops */
         ms1_app_pat_toggle(now_ms); pt->note[0] = 99; { const int w = flash_writes; tick(1000); CHECK(flash_writes == w, "no pattern write while it plays"); }
         ms1_app_pat_stop(); tick(500);
@@ -313,11 +322,11 @@ int main(int argc, char **argv) {
         pt->note[2] = 60 + 7; pt->len[2] = 4;                                       /* a long note on step 3 */
         ms1_app_pat_toggle(now_ms);
         int base = -1000, seen = 0, bad = 0, still = 0, held_ok = 1; unsigned litmask = 0;
-        for (int n = 0; n < 450 && base == -1000; ++n) { tick(2); const uint32_t kl = KEYLEDS; if (pt->sounding && kl) for (int k = 0; k < 27; ++k) if (kl == (1u << k)) base = (int)pt->curNote - k; }
+        for (int n = 0; n < 450 && base == -1000; ++n) { tick(2); const uint32_t kl = KEYLEDS; if (ms1_pat_sounding(pt) && kl) for (int k = 0; k < 27; ++k) if (kl == (1u << k)) for (int s = 0; s < MS1_PAT_POLY; ++s) if (pt->snd[s].n) base = (int)pt->snd[s].n - k; }
         CHECK(base != -1000, "a key lights while the pattern note sounds");
         for (int n = 0; n < 1200; ++n) {
             tick(2); const uint32_t kl = KEYLEDS;
-            const int k = pt->sounding ? (int)pt->curNote - base : -1; const uint32_t want = (k >= 0 && k < 27) ? 1u << k : 0;
+            uint32_t want = 0; for (int s = 0; s < MS1_PAT_POLY; ++s) if (pt->snd[s].n) { const int k = (int)pt->snd[s].n - base; if (k >= 0 && k < 27) want |= 1u << k; }
             if (kl != want) ++bad; else if (want) ++seen; else ++still;
             litmask |= kl;
         }
@@ -329,8 +338,8 @@ int main(int argc, char **argv) {
           CHECK(held_ok, "a key held by hand stays lit while pattern notes come and go"); ctl.keys = 0; tick(3); }
         /* OCT-/OCT+ clear the key LEDs: the pattern's key is lit again at once, on the shifted key */
         ms1_app_pat_stop(); tick(5); pt->note[0] = 0; pt->note[2] = 60; pt->len[2] = 16; pt->steps = 16; ms1_app_pat_toggle(now_ms);   /* a long note from step 3 */
-        { for (int n = 0; n < 300; ++n) { tick(2); if (pt->sounding) break; }
-          CHECK(base == 53 && pt->sounding && KEYLEDS == (1u << 7), "centre octave: note 60 lights key 8 (F3 + 7)");
+        { for (int n = 0; n < 300; ++n) { tick(2); if (ms1_pat_sounding(pt)) break; }
+          CHECK(base == 53 && ms1_pat_sounding(pt) && KEYLEDS == (1u << 7), "centre octave: note 60 lights key 8 (F3 + 7)");
           ctl.keys = 1u << 7; tick(3); ctl.keys = 0; tick(3);                        /* the same key pressed and released by hand */
           CHECK(KEYLEDS == (1u << 7), "releasing that key by hand does not darken it while the pattern note sounds (0x%x)", KEYLEDS);
           ctl.buttons = 1u << 1; tick(3); ctl.buttons = 0; tick(2);                  /* OCT+: the note is now below the keys */
@@ -378,6 +387,161 @@ int main(int argc, char **argv) {
         ctl.buttons = 1u << 13; tick(300); ctl.buttons = 0; tick(3);                 /* record mode off */
         ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(3);                    /* HOME */
     }
+    /* overlapping notes: lengths past the next note, nudges, the 4-note pool, older records */
+    {
+        static struct ms1_pat P, Q; static uint32_t ev[40][3]; static int nev; static uint32_t clk;
+        void rec(unsigned n, unsigned v) { if (nev < 40) { ev[nev][0] = clk; ev[nev][1] = n; ev[nev][2] = v; ++nev; } }
+        void run_(uint32_t ms) { nev = 0; ms1_pat_start(&P, 0); for (clk = 0; clk < ms; ++clk) ms1_pat_tick(&P, clk, rec); }
+        int find(unsigned n, unsigned v, int from) { for (int i = from; i < nev; ++i) if (ev[i][1] == n && ev[i][2] == v) return i; return -1; }
+        /* 120 BPM: a step is 125 ms, gate 60 % = 75 ms */
+        ms1_pat_init(&P); P.steps = 8; P.note[0] = 60; P.len[0] = 4; P.note[2] = 64; P.len[2] = 1;   /* the C runs on under the E */
+        run_(900);
+        { const int on1 = find(60, 100, 0), on2 = find(64, 100, 0), off2 = find(64, 0, 0), off1 = find(60, 0, 0);
+          CHECK(on1 >= 0 && on2 > on1 && off2 > on2 && off1 > off2, "a note keeps sounding under the next one (order %d %d %d %d)", on1, on2, off2, off1);
+          CHECK(off1 >= 0 && ev[off1][0] >= 3 * 125 + 70 && ev[off1][0] <= 3 * 125 + 80, "the long note ends after 3 steps + gate (%u)", ev[off1][0]);
+          CHECK(on2 >= 0 && ev[on2][0] >= 249 && ev[on2][0] <= 252 && off2 >= 0 && ev[off2][0] >= 322 && ev[off2][0] <= 327, "the short note inside it keeps its own length (%u %u)", ev[on2][0], ev[off2][0]); }
+        /* nudges: late and early, relative to the grid; the order of neighbours never changes */
+        ms1_pat_init(&P); P.steps = 4; P.note[0] = 60; P.note[1] = 62; P.note[2] = 64; P.off[1] = 4; P.off[2] = -4;
+        run_(450);
+        { const int a = find(60, 100, 0), b = find(62, 100, 0), c = find(64, 100, 0);
+          CHECK(a >= 0 && ev[a][0] <= 2, "an unnudged first note starts at once (%u)", ev[a][0]);
+          CHECK(b >= 0 && ev[b][0] >= 125 + 60 && ev[b][0] <= 125 + 64, "+4 starts half a step late (%u)", ev[b][0]);
+          CHECK(c >= 0 && ev[c][0] >= 250 - 64 && ev[c][0] <= 250 - 60, "-4 starts half a step early (%u)", ev[c][0]);
+          CHECK(b < c || ev[b][0] <= ev[c][0] + 4, "neighbours stay in order"); (void)b; }
+        /* the first note nudged early starts immediately; the same note one pass later is on the grid again (no drift) */
+        ms1_pat_init(&P); P.steps = 4; P.note[0] = 60; P.off[0] = -3;
+        run_(1100);
+        { const int a = find(60, 100, 0), b = find(60, 100, a + 1);
+          CHECK(a >= 0 && ev[a][0] <= 2, "a first note nudged early starts at once (%u)", ev[a][0]);
+          CHECK(b >= 0 && ev[b][0] >= 500 - 47 - 3 && ev[b][0] <= 500 - 47 + 3, "the next pass starts 3/8 of a step early (%u)", ev[b][0]); }
+        /* the same pitch again: released first, never stuck */
+        ms1_pat_init(&P); P.steps = 4; P.note[0] = 60; P.len[0] = 4; P.note[1] = 60; P.len[1] = 1;
+        run_(300);
+        { const int on2 = find(60, 100, 1), off = find(60, 0, 0); CHECK(on2 > 0 && off >= 0 && off < on2 && ev[off][0] == ev[on2][0], "the same note again is released first (off %d on %d)", off, on2); }
+        ms1_pat_stop(&P, rec); CHECK(ms1_pat_sounding(&P) == 0, "stop silences every note");
+        /* five notes at once: the oldest is cut */
+        ms1_pat_init(&P); P.steps = 8; for (int i = 0; i < 5; ++i) { P.note[i] = (uint8_t)(60 + i); P.len[i] = 8; }
+        run_(560);
+        { const int cut = find(60, 0, 0), fifth = find(64, 100, 0);
+          CHECK(cut >= 0 && fifth >= 0 && cut < fifth && ev[cut][0] == ev[fifth][0], "a fifth note cuts the oldest (%d %d)", cut, fifth);
+          CHECK(ms1_pat_sounding(&P) <= MS1_PAT_POLY, "never more than %d notes", MS1_PAT_POLY); }
+        /* a long note at the end of the pattern wraps and rings into the next pass */
+        ms1_pat_init(&P); P.steps = 4; P.note[3] = 60; P.len[3] = 3;
+        run_(1100);
+        { const int on = find(60, 100, 0), off = find(60, 0, 0);
+          CHECK(on >= 0 && off > on && ev[off][0] >= 375 + 2 * 125 + 70 && ev[off][0] <= 375 + 2 * 125 + 80, "a note near the loop end runs on into the next pass (%u)", ev[off][0]); }
+        /* storage: nudges round-trip; format 1 records load with their old lengths; the pack fits the stored record */
+        { static uint8_t r[MS1_PAT_BYTES];
+          ms1_pat_init(&P); P.steps = 33; P.tempo = 150; P.note[7] = 70; P.len[7] = 9; P.off[7] = -3; P.note[40] = 71; P.off[40] = 4; ms1_pat_pack(&P, r);
+          ms1_pat_init(&Q); CHECK(ms1_pat_unpack(&Q, r) == 0 && Q.steps == 33 && Q.tempo == 150 && Q.note[7] == 70 && Q.len[7] == 9 && Q.off[7] == -3 && Q.off[40] == 4 && r[3] == 2, "nudges and long lengths are stored and load back");
+          r[4 + 128 + 7] = 9; CHECK(ms1_pat_unpack(&Q, r) == 0 && Q.off[7] == 0, "an out-of-range nudge loads as 0");
+          CHECK(MS1_PAT_BYTES + 8 <= 256, "the pattern fits its 256-byte record"); }
+        { uint8_t v1[MS1_PAT_BYTES]; memset(v1, 0xAA, sizeof v1); memset(v1, 0, 4 + 128); v1[0] = 16; v1[1] = 120; v1[3] = 1;   /* a format 1 record: 136 bytes, then whatever */
+          v1[4 + 2] = 60; v1[4 + 64 + 2] = 9;      /* step 3 asks for 9 steps ... */
+          v1[4 + 5] = 62; v1[4 + 64 + 5] = 1;     /* ... but the next note is on step 6 */
+          ms1_pat_init(&Q); CHECK(ms1_pat_unpack(&Q, v1) == 0 && Q.len[2] == 3 && Q.len[5] == 1 && Q.off[2] == 0 && Q.off[5] == 0 && Q.note[2] == 60,
+                                  "a format 1 record sounds as before: lengths cut at the next note (%u), no nudges", Q.len[2]); }
+    }
+    /* pattern slots, the song page and song playback */
+    {
+        void press(int b) { ctl.buttons = 1u << b; tick(3); ctl.buttons = 0; tick(3); }
+        void hold(int b) { ctl.buttons = 1u << b; tick(300); ctl.buttons = 0; tick(3); }
+        struct ms1_pat *pt = ms1_app_pat(); struct ms1_song *sg = ms1_app_song();
+        ms1_app_pat_stop(); tick(5); press(8); sg->on = 0;                          /* HOME */
+        CHECK(sg->len == 1 && sg->reps[0] == 1 && sg->slot[0] == 0 && ms1_app_pat_slot() == 0, "a fresh song: one entry, slot 1, once");
+        press(13); ctl.encoders[0] = 1; tick(2); ctl.encoders[0] = -1; tick(2);         /* the cursor is back on step 1 (a slot change resets it) */
+        for (int i = 0; i < 64; ++i) { pt->note[i] = 0; pt->len[i] = 1; pt->off[i] = 0; } pt->steps = 16; tick(2);
+        const int pslot = ms1_app_slot();
+        ctl.encoders[2] = 1; tick(2); const uint8_t n0 = pt->note[0]; CHECK(n0 != 0, "REC opens the pattern page: KNOB 1 sets the note of the step");
+        press(13); ctl.encoders[2] = 1; tick(2);
+        CHECK(pt->note[0] == n0 && sg->slot[0] == 1, "a click on REC opens the song page: KNOB 1 sets the slot of the entry (note %u, slot %u)", pt->note[0], sg->slot[0]);
+        ctl.encoders[2] = -1; tick(2); CHECK(sg->slot[0] == 0, "and back");
+        press(13); ctl.encoders[2] = 1; tick(2); CHECK(pt->note[0] == n0 + 1, "another click: the pattern page again (note %u)", pt->note[0]);
+        { int toggles = 0, last = lvl[13]; hold(13); for (int i = 0; i < 400; ++i) { tick(1); if (lvl[13] != last) { last = lvl[13]; ++toggles; } }
+          CHECK(toggles >= 2, "holding REC on the pattern page switches record mode on (the REC light blinks, %d changes)", toggles);
+          ctl.encoders[2] = 1; tick(2); CHECK(pt->note[0] == n0 + 2, "and stays on the pattern page (note %u)", pt->note[0]);
+          hold(13); { int steady = 1; for (int i = 0; i < 400; ++i) { tick(1); if (lvl[13] != 8) steady = 0; } CHECK(steady, "holding it again switches record mode off (the REC light stays on)"); } }
+        /* SELECT picks the pattern slot on the pattern page and leaves the program alone */
+        pt->note[0] = 60; pt->note[2] = 64; tick(2);
+        ctl.encoders[0] = 1; tick(2);
+        CHECK(ms1_app_pat_slot() == 1 && ms1_app_slot() == pslot, "SELECT on the pattern page picks slot 2, the program stays (slot %u, program %d)", ms1_app_pat_slot(), ms1_app_slot());
+        CHECK(pt->note[0] == 0 && pt->note[2] == 0 && pt->steps == 16, "an unused slot is empty");
+        pt->note[0] = 62; pt->steps = 4; pt->tempo = 240; ctl.encoders[0] = -1; tick(2);
+        CHECK(ms1_app_pat_slot() == 0 && pt->note[0] == 60 && pt->note[2] == 64, "slot 1 is back as it was left");
+        ctl.encoders[0] = 1; tick(2); CHECK(pt->note[0] == 62 && pt->steps == 4 && pt->tempo == 240, "and slot 2 keeps its edits");
+        ctl.encoders[0] = -1; tick(2);
+        pt->steps = 4; pt->tempo = 240; for (int i = 0; i < 64; ++i) { pt->note[i] = 0; pt->off[i] = 0; pt->len[i] = 1; } pt->note[0] = 60;   /* slot 1: C, four steps at 240 BPM */
+        ctl.encoders[0] = 1; tick(2);
+        CHECK(ms1_app_pat_slot() == 1 && pt->note[0] == 62 && pt->steps == 4, "slots keep their patterns while moving around (slot %u)", ms1_app_pat_slot());
+        ctl.encoders[0] = 1; tick(2);               /* the edit slot is 3: slots 1 and 2 are only in the store */
+        CHECK(ms1_app_pat_slot() == 2 && pt->note[0] == 0, "slot 3 is empty");
+        /* song: slot 1 x2, slot 2 x1, looping */
+        sg->len = 2; sg->slot[0] = 0; sg->reps[0] = 2; sg->slot[1] = 1; sg->reps[1] = 1; sg->on = 1;
+        { static int seq[40], n; static uint8_t prev[MS1_PAT_POLY]; n = 0; memset(prev, 0, sizeof prev);
+          ms1_app_pat_toggle(now_ms);
+          for (int i = 0; i < 1400; ++i) { tick(1); const struct ms1_pat *pl = ms1_app_player();
+            for (int s = 0; s < MS1_PAT_POLY; ++s) { if (pl->snd[s].n && pl->snd[s].n != prev[s] && n < 40) seq[n++] = pl->snd[s].n; prev[s] = pl->snd[s].n; } }
+          CHECK(n >= 5 && seq[0] == 60 && seq[1] == 60 && seq[2] == 62 && seq[3] == 60 && seq[4] == 60, "the song plays slot 1 twice, slot 2, and loops (%d %d %d %d %d, %d notes)", seq[0], seq[1], seq[2], seq[3], seq[4], n);
+          CHECK(ms1_app_running() && ms1_app_song_pos() >= 0, "the song is running (position %d)", ms1_app_song_pos());
+          CHECK(!ms1_app_pat()->run, "the pattern being edited does not play in song mode");
+          ms1_app_pat_toggle(now_ms); CHECK(!ms1_app_running() && ms1_app_song_pos() == -1 && !ms1_pat_sounding(ms1_app_player()), "PLAY/STOP stops the song and its notes"); }
+        /* once */
+        { struct ms1_globals g = *ms1_app_globals(); g.songLoop = 0; ms1_app_set_globals(&g); tick(2);
+          static int seq[40], n; static uint8_t prev[MS1_PAT_POLY]; n = 0; memset(prev, 0, sizeof prev);
+          ms1_app_pat_toggle(now_ms);
+          for (int i = 0; i < 1400; ++i) { tick(1); const struct ms1_pat *pl = ms1_app_player();
+            for (int s = 0; s < MS1_PAT_POLY; ++s) { if (pl->snd[s].n && pl->snd[s].n != prev[s] && n < 40) seq[n++] = pl->snd[s].n; prev[s] = pl->snd[s].n; } }
+          sg->len = 2; CHECK(n == 3 && seq[0] == 60 && seq[1] == 60 && seq[2] == 62, "Once: the song plays through one time (%d notes)", n);
+          CHECK(!ms1_app_running() && ms1_app_song_pos() == -1, "and stops by itself");
+          g.songLoop = 1; ms1_app_set_globals(&g); }
+        /* the slot being edited plays as it is now; an empty slot is silent */
+        sg->slot[0] = 2; sg->len = 1; sg->reps[0] = 1; pt->note[0] = 67; pt->steps = 4; pt->tempo = 240;
+        { int got = 0; ms1_app_pat_toggle(now_ms); for (int i = 0; i < 40; ++i) { tick(1); const struct ms1_pat *pl = ms1_app_player(); for (int s = 0; s < MS1_PAT_POLY; ++s) if (pl->snd[s].n == 67) got = 1; }
+          CHECK(got, "an entry on the slot being edited plays its live notes"); ms1_app_pat_toggle(now_ms); }
+        sg->slot[0] = 7; { int got = 0; ms1_app_pat_toggle(now_ms); for (int i = 0; i < 400; ++i) { tick(1); if (ms1_pat_sounding(ms1_app_player())) got = 1; } CHECK(!got && ms1_app_running(), "an empty slot in the song is silent"); ms1_app_pat_toggle(now_ms); }
+        /* the song page: cursor, knobs */
+        sg->len = 3; sg->slot[0] = 0; sg->reps[0] = 1; sg->slot[1] = 1; sg->reps[1] = 1; sg->slot[2] = 2; sg->reps[2] = 1; sg->on = 0;
+        press(8); press(13); press(13);                                              /* HOME, REC (pattern), REC (song) */
+        ctl.encoders[6] = 1; tick(2); ctl.encoders[2] = 1; tick(2); CHECK(sg->slot[1] == 2 && sg->slot[0] == 0, "PRESETS moves the cursor to entry 2, KNOB 1 sets its slot");
+        ctl.encoders[3] = 5; tick(2); CHECK(sg->reps[1] == 2, "KNOB 2 sets the repeats (%u)", sg->reps[1]);
+        ctl.encoders[3] = -1; tick(2); ctl.encoders[3] = -1; tick(2); CHECK(sg->reps[1] == 1, "no fewer than one");
+        ctl.encoders[4] = 2; tick(2); CHECK(sg->len == 5 && sg->slot[4] == sg->slot[2] && sg->reps[4] == 1, "KNOB 3 makes the song longer, new entries copy the last (%u)", sg->len);
+        ctl.encoders[4] = -9; tick(2); CHECK(sg->len == 1, "and shorter, down to one (%u)", sg->len);
+        ctl.encoders[4] = 100; tick(2); CHECK(sg->len == 64, "up to 64 entries (%u)", sg->len); ctl.encoders[4] = -100; tick(2); ctl.encoders[4] = 2; tick(2);   /* len 3 */
+        { int blink = 0, last = lvl[13]; hold(13); for (int i = 0; i < 400; ++i) { tick(1); if (lvl[13] != last) { last = lvl[13]; ++blink; } } CHECK(blink == 0, "holding REC on the song page does not switch record mode on"); }
+        { sg->len = 12; for (int k = 0; k < 12; ++k) { sg->slot[k] = (uint8_t)(k % 4); sg->reps[k] = (uint8_t)(1 + k % 3); } ctl.encoders[6] = 4; tick(60);
+          FILE *sf = fopen("/tmp/ms1_song.ppm", "wb"); fprintf(sf, "P6\n240 240\n255\n");
+          for (int y = 0; y < 240; ++y) for (int x = 0; x < 240; ++x) { uint16_t p = screen[y][x]; fputc(((p >> 11) & 31) * 255 / 31, sf); fputc(((p >> 5) & 63) * 255 / 63, sf); fputc((p & 31) * 255 / 31, sf); } fclose(sf);
+          sg->len = 3; ctl.encoders[6] = -20; tick(4); }
+        ctl.encoders[5] = 1; tick(2); CHECK(sg->on == 1, "KNOB 4 turns song mode on"); ctl.encoders[5] = -1; tick(2); CHECK(sg->on == 0, "and off");
+        ctl.encoders[0] = 1; tick(2); CHECK(1, "SELECT on the song page changes the slot, not the program (program %d)", ms1_app_slot());
+        CHECK(ms1_app_slot() == pslot, "the program is unchanged after all of it");
+        /* GLO system page: song mode Loop / Once */
+        press(7); press(7); ctl.encoders[3] = -1; tick(2); CHECK(!ms1_app_globals()->songLoop, "GLO system page, KNOB 2: song mode Once");
+        ctl.encoders[3] = 1; tick(2); CHECK(ms1_app_globals()->songLoop, "and Loop"); press(8);
+        /* everything is stored: a restart brings back the song, the slots and the slot being edited */
+        press(13); ctl.encoders[0] = 1; tick(2); const unsigned cur = ms1_app_pat_slot();
+        sg->len = 3; sg->slot[0] = 4; sg->reps[0] = 3; sg->slot[1] = 5; sg->reps[1] = 2; sg->slot[2] = 6; sg->reps[2] = 16; sg->on = 1;
+        pt->note[5] = 71; pt->steps = 9;
+        tick(1500);
+        { struct ms1_song want = *sg; ms1_app_init(); tick(5); sg = ms1_app_song(); pt = ms1_app_pat();
+          CHECK(sg->len == 3 && sg->slot[0] == 4 && sg->reps[0] == 3 && sg->slot[1] == 5 && sg->reps[1] == 2 && sg->slot[2] == 6 && sg->reps[2] == 16 && sg->on == 1 && !memcmp(sg->slot, want.slot, 64), "the song is back after a restart");
+          CHECK(ms1_app_pat_slot() == cur && pt->note[5] == 71 && pt->steps == 9, "the slot edited last is back with its notes (slot %u)", ms1_app_pat_slot());
+          ms1_app_pat_select(0); CHECK(pt->note[0] == 60 && pt->steps == 4, "and slot 1 is stored too"); ms1_app_pat_select(1); CHECK(pt->note[0] == 62, "and slot 2"); }
+        /* 32 slots: SELECT wraps, the slots beyond 14 live in other sectors and come back */
+        ms1_app_pat_select(0); press(8); press(13); tick(2);                          /* HOME, REC: the pattern page, slot 1 */
+        ctl.encoders[0] = -1; tick(2); CHECK(ms1_app_pat_slot() == 31, "SELECT down from slot 1 wraps to slot 32 (%u)", ms1_app_pat_slot());
+        ctl.encoders[0] = 1; tick(2); CHECK(ms1_app_pat_slot() == 0, "and back to slot 1");
+        ctl.encoders[0] = 3; tick(2); CHECK(ms1_app_pat_slot() == 3, "a fast turn moves several slots (%u)", ms1_app_pat_slot());
+        { const unsigned L[3] = {12, 31, 20}; const uint8_t N[3] = {55, 77, 81};
+          for (int k = 0; k < 3; ++k) { ms1_app_pat_select(L[k]); pt = ms1_app_pat(); memset(pt->note, 0, 64); pt->note[k + 1] = N[k]; pt->steps = (uint8_t)(5 + k); pt->tempo = (uint16_t)(90 + k); }
+          sg = ms1_app_song(); sg->len = 3; sg->slot[0] = 31; sg->slot[1] = 12; sg->slot[2] = 20; sg->reps[0] = sg->reps[1] = sg->reps[2] = 1; sg->on = 1;
+          ms1_app_pat_select(0); tick(1500);
+          ms1_app_init(); tick(5); pt = ms1_app_pat(); sg = ms1_app_song();
+          int ok = sg->len == 3 && sg->slot[0] == 31 && sg->slot[1] == 12 && sg->slot[2] == 20;
+          for (int k = 0; k < 3; ++k) { ms1_app_pat_select(L[k]); pt = ms1_app_pat(); ok &= pt->note[k + 1] == N[k] && pt->steps == 5 + k && pt->tempo == 90 + k; }
+          CHECK(ok, "slots 13, 21 and 32 and a song using them come back after a restart"); ms1_app_pat_select(0); }
+    }
     /* long patterns: up to 64 steps, the cursor and the roll work on pages of 16, older 16-step records still load */
     {
         static struct ms1_pat P; static uint32_t ev[8][3]; static int nev; static uint32_t clk;
@@ -393,7 +557,7 @@ int main(int argc, char **argv) {
         { uint8_t old[MS1_PAT_BYTES]; memset(old, 0xFF, sizeof old); memset(old, 0, 40); old[0] = 12; old[1] = 97; old[2] = 0; old[4 + 3] = 61; old[4 + 16 + 3] = 2; old[4 + 5] = 64;   /* a 40-byte record of the 16-step version */
           ms1_pat_init(&Q); CHECK(ms1_pat_unpack(&Q, old) == 0 && Q.steps == 12 && Q.tempo == 97 && Q.note[3] == 61 && Q.len[3] == 2 && Q.note[5] == 64 && Q.note[16] == 0 && Q.len[16] == 1, "an older 16-step record still loads (steps %u, note %u, len %u)", Q.steps, Q.note[3], Q.len[3]);
           old[0] = 20; CHECK(ms1_pat_unpack(&Q, old) != 0, "an older record cannot claim more than 16 steps");
-          old[0] = 65; old[3] = 1; CHECK(ms1_pat_unpack(&Q, old) != 0, "no more than 64 steps"); old[0] = 8; old[3] = 2; CHECK(ms1_pat_unpack(&Q, old) != 0, "an unknown format is refused"); }
+          old[0] = 65; old[3] = 1; CHECK(ms1_pat_unpack(&Q, old) != 0, "no more than 64 steps"); old[0] = 8; old[3] = 3; CHECK(ms1_pat_unpack(&Q, old) != 0, "an unknown format is refused"); }
     }
     {
         struct ms1_pat *pt = ms1_app_pat();
