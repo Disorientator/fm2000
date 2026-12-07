@@ -29,7 +29,8 @@ The pages need a Chromium-based browser (Chrome or Edge) over HTTPS, because the
 - Filter: 24 dB LPF, 12 dB LPF, BPF and HPF, with cutoff, resonance, EG intensity, key tracking and velocity.
 - Filter and amp envelopes.
 - Two LFOs with key sync and tempo sync.
-- Four virtual patches (source, destination, intensity).
+- Pictures on the plain pages too: Program mode (keyboard split by timbre, voice dots), Key/Velocity (four slopes), ARP 2/2 (one bar of time with swing, latch and target), Voice 1/2 (four voice lanes: mono, poly, unison spread) and SEQ 1/2 (16 steps, last step, direction).
+- Four virtual patches (source, destination, intensity), drawn as a patch cable between a source plate and a destination plate; the cable thickens with the intensity, turns orange when negative and is unplugged at 0.
 - Amp stage with level, pan, gate and distortion.
 
 **Effects**
@@ -61,7 +62,7 @@ The pages need a Chromium-based browser (Chrome or Edge) over HTTPS, because the
 2. Copy this project's files over it and run `powershell -ExecutionPolicy Bypass -File Install-MS1.ps1 -Sdk C:\path\to\fm1_open`. This moves the old application files to `app-groove-backup\`; nothing is deleted.
 3. Build from the `sdk` folder: `.\Build.ps1 -FirmwareOnly -Toolchain 'C:\JL\pi32'`.
 4. Run `.\Preflight-MS1.ps1`, and read `docs\MS1-SAFE-FLASHING.md` before flashing. It explains the routine, safe mode (`Set-MS1-Features.ps1`) and how to recover a unit that will not boot.
-5. Build the release site (flasher, bank uploader, patch export, help) with `.\Make-MS1-Release.ps1 -ProductName 'FM-2000' -Version '1.3.0' -SiteUrl 'https://fm2000.disorientator.workers.dev'`. The output is in `build\ms1-release`, ready for any static host.
+5. Build the release site (flasher, bank uploader, patch export, help) with `.\Make-MS1-Release.ps1 -ProductName 'FM-2000' -Version '1.3.1' -SiteUrl 'https://fm2000.disorientator.workers.dev'`. The output is in `build\ms1-release`, ready for any static host.
 
 FM-2000 is the product name; the source uses the internal codename "MS1" (`app/ms1/`, `Make-MS1-Release.ps1`, and the `MS1` SysEx ID).
 

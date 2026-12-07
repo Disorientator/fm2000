@@ -135,13 +135,15 @@ MS1_SZ void scene_bottom(struct gfx *g, const struct view *v) {   /* timbre, voi
 }
 MS1_SZ void scene_bars4(struct gfx *g, const struct view *v) {   /* the four parameters across the bottom */
   static const int cx[4] = {31, 90, 150, 209};
+  const int vp = v->graph == 12;   /* virtual patch: only the intensity, wide, in the middle (orange when negative) */
+  const uint16_t nc = vp && v->gp[0] < 0 ? RGB(255, 165, 0) : C_NUM;
   for (int i = 0; i < 4; i++) {
-    const struct knobview *k = &v->k[i]; if (!k->label) continue; const int bw = 49, bx = cx[i] - bw / 2, by = 192;
-    gfx_text(g, &gfont_small, cx[i], 161, k->label, C_TXT, GA_CENTER);
-    gfx_text(g, &gfont_small, cx[i], 176, k->text, C_NUM, GA_CENTER);
+    const struct knobview *k = &v->k[i]; if (!k->label || (vp && i != 2)) continue; const int bw = vp ? 95 : 49, bx = (vp ? 120 : cx[i]) - bw / 2, by = 192, mx = vp ? 120 : cx[i];
+    gfx_text(g, &gfont_small, mx, 161, k->label, C_TXT, GA_CENTER);
+    gfx_text(g, &gfont_small, mx, 176, k->text, nc, GA_CENTER);
     gfx_frame(g, bx, by, bw, 7, C_TXT); const int iw = bw - 4;
-    if (k->bipolar) { const int mid = bx + bw / 2, e = bx + 2 + (int)(k->v * (float)iw); if (e > mid) gfx_rect(g, mid, by + 2, e - mid, 3, C_NUM); else if (e < mid) gfx_rect(g, e, by + 2, mid - e, 3, C_NUM); gfx_rect(g, mid, by + 1, 1, 5, C_NUM); }
-    else gfx_rect(g, bx + 2, by + 2, (int)(k->v * (float)iw), 3, C_NUM);
+    if (k->bipolar) { const int mid = bx + bw / 2, e = bx + 2 + (int)(k->v * (float)iw); if (e > mid) gfx_rect(g, mid, by + 2, e - mid, 3, nc); else if (e < mid) gfx_rect(g, e, by + 2, mid - e, 3, nc); gfx_rect(g, mid, by + 1, 1, 5, nc); }
+    else gfx_rect(g, bx + 2, by + 2, (int)(k->v * (float)iw), 3, nc);
   }
 }
 MS1_SZ static void plot_delay(struct gfx *g, const struct view *v) {   /* gp = type (0 stereo, 1 cross, 2 L/R), sync, time 0..127, depth 0..127: the echoes, spaced by the time and falling by the depth */
@@ -251,13 +253,109 @@ MS1_SZ static void plot_modfx(struct gfx *g, const struct view *v) {   /* gp = t
       if (x > GX + 3) gfx_line(g, px, py, (float)x, y, k ? 1.2f : 2.0f, k ? dim : C_NUM);
       px = (float)x; py = y; } }
 }
+MS1_SZ static void plot_vpatch(struct gfx *g, const struct view *v) {   /* gp[0] = intensity -63..63; the source and destination names come from k[0] / k[1]: two patch-panel plates joined by a cable, thicker the more intensity, orange when negative, unplugged at 0 */
+  const int val = v->gp[0], on = val != 0, neg = val < 0, ay = val < 0 ? -val : val;
+  const uint16_t col = !on ? RGB(130, 136, 140) : neg ? RGB(255, 165, 0) : C_NUM, plate = RGB(26, 28, 30), edge = RGB(70, 70, 70);
+  static const int px0[2] = {8, 142}; const int jy = 112;
+  for (int i = 0; i < 2; i++) {
+    gfx_rect(g, px0[i], 58, 90, 74, plate); gfx_frame(g, px0[i], 58, 90, 74, edge);
+    gfx_text(g, &gfont_small, px0[i] + 45, 60, i ? "DEST" : "SOURCE", RGB(130, 136, 140), GA_CENTER);
+    gfx_text(g, &gfont_small, px0[i] + 45, 78, v->k[i].text, C_TXT, GA_CENTER);
+  }
+  const float x0 = 53.f, x1 = 187.f, y0 = (float)jy + 4.f, w = 1.5f + 4.f * (float)ay * (1.f / 63.f);
+  float qx = x0, qy = y0;
+  for (int i = 1; i <= 24; i++) {
+    const float t = (float)i * (1.f / 24.f), sag = on ? 19.f : 7.f, x = x0 + (on ? (x1 - x0) * t : 67.f * t), y = y0 + (on ? 0.f : 22.f * t) + sag * 4.f * t * (1.f - t);
+    gfx_line(g, qx, qy, x, y, on ? w : 2.f, col); qx = x; qy = y;
+  }
+  if (!on) gfx_disc(g, qx, qy, 5.f, col);   /* the free end hangs loose */
+  for (int i = 0; i < 2; i++) {
+    const float cx = i ? x1 : x0; gfx_ring(g, cx, (float)jy, 6.5f, 1.5f, col); gfx_disc(g, cx, (float)jy, 2.5f, on ? col : RGB(50, 50, 50));
+    if (on) gfx_disc(g, cx, (float)jy, 4.5f, col);   /* plug heads */
+  }
+}
+
+#define C_T2 RGB(255, 165, 0)
+MS1_SZ static int kb_idx(int m) { static const uint8_t wr[12] = {0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6}; return (m - 36) / 12 * 7 + wr[(m - 36) % 12]; }
+MS1_SZ static float kb_x(int m) { const float w = 224.f / 36.f; return 8.f + (float)kb_idx(m) * w + (((m - 36) % 12 == 1 || (m - 36) % 12 == 3 || (m - 36) % 12 == 6 || (m - 36) % 12 == 8 || (m - 36) % 12 == 10) ? w * 0.68f : 0.f); }
+MS1_SZ static void plot_pmode(struct gfx *g, const struct view *v) {   /* gp = mode (0 single, 1 split, 2 layer), voices (0 1+3, 1 2+2, 2 3+1), split note: a keyboard (C2..C7) coloured by timbre, the timbre bands, the four voices */
+  const int mode = v->gp[0], sp = v->gp[2], n1 = mode ? v->gp[1] + 1 : 4;
+  const uint16_t c1 = RGB(0, 90, 95), c2 = RGB(120, 70, 0), c3 = RGB(80, 80, 100); const float w = 224.f / 36.f;
+  for (int pass = 0; pass < 2; pass++)
+    for (int m = 36; m <= 96; m++) {
+      const int blk = ((m - 36) % 12 == 1 || (m - 36) % 12 == 3 || (m - 36) % 12 == 6 || (m - 36) % 12 == 8 || (m - 36) % 12 == 10);
+      if (blk != pass) continue;
+      uint16_t c = mode == 0 ? c1 : mode == 2 ? c3 : (m >= sp ? c2 : c1);
+      if (blk) c = (uint16_t)((c & 0xE79C) >> 2); const float x = kb_x(m);
+      gfx_rect(g, (int)x, 59, (int)(w * (blk ? 0.64f : 1.f)) - (blk ? 0 : 1), blk ? 31 : 50, c);
+    }
+  if (mode == 1) { const int mk = sp < 36 ? 36 : sp > 96 ? 96 : sp; gfx_rect(g, (int)kb_x(mk) - 1, 54, 2, 60, C_TXT); }
+  if (mode != 1) gfx_rect(g, 8, 116, 224, 5, C_NUM);
+  if (mode == 1) { const int mk = sp < 36 ? 36 : sp > 96 ? 96 : sp, sx = (int)kb_x(mk); gfx_rect(g, 8, 116, sx - 10, 5, C_NUM); gfx_rect(g, sx + 1, 116, 231 - sx, 5, C_T2); }
+  if (mode == 2) gfx_rect(g, 8, 122, 224, 5, C_T2);
+  { const int ly = mode == 2 ? 129 : 123; gfx_text(g, &gfont_small, 8, ly, "T1", C_NUM, GA_LEFT); if (mode) gfx_text(g, &gfont_small, 232, ly, "T2", C_T2, GA_RIGHT); }
+  for (int i = 0; i < 4; i++) gfx_disc(g, 138.f + (float)i * 17.f, 152.f, 5.5f, i < n1 ? C_NUM : C_T2);
+  gfx_text(g, &gfont_small, 8, 144, "VOICES", RGB(130, 136, 140), GA_LEFT);
+}
+MS1_SZ static void plot_keyvel(struct gfx *g, const struct view *v) {   /* gp = filter key, filter velocity, amp key, amp velocity (-63..63): four small plots, each a sloped line (the amount over the key or the velocity) */
+  static const char *const cap[4] = {"Filter/Key", "Filter/Vel", "Amp/Key", "Amp/Vel"};
+  for (int i = 0; i < 4; i++) {
+    const int x0 = 8 + (i & 1) * 114, y0 = 54 + (i >> 1) * 50, val = v->gp[i], cy = y0 + 32, dy = 11 * val / 63; const uint16_t col = val < 0 ? C_T2 : C_NUM;
+    gfx_frame(g, x0, y0, 110, 48, RGB(70, 70, 70));
+    gfx_text(g, &gfont_small, x0 + 5, y0 + 1, cap[i], RGB(130, 136, 140), GA_LEFT);
+    char b[6]; char *o = b; int a = val < 0 ? -val : val; *o++ = val < 0 ? '-' : '+'; if (a >= 10) *o++ = (char)('0' + a / 10); *o++ = (char)('0' + a % 10); *o = 0;
+    gfx_text(g, &gfont_small, x0 + 105, y0 + 1, b, col, GA_RIGHT);
+    gfx_rect(g, x0 + 4, cy, 102, 1, RGB(110, 110, 110));
+    gfx_line(g, (float)(x0 + 8), (float)(cy + dy), (float)(x0 + 102), (float)(cy - dy), 2.0f, col);
+  }
+}
+MS1_SZ static void plot_arp2(struct gfx *g, const struct view *v) {   /* gp = resolution (0 1/24 .. 5 1/4), swing, latch, target (0 both, 1 timbre 1, 2 timbre 2): one bar of time with a step at every grid line; swing delays the odd steps */
+  static const uint8_t nst[6] = {24, 16, 12, 8, 6, 4}, hts[8] = {22, 32, 27, 40, 25, 35, 30, 38};
+  const int n = nst[v->gp[0] > 5 ? 5 : v->gp[0] < 0 ? 0 : v->gp[0]], sw = v->gp[1], lat = v->gp[2], tg = v->gp[3];
+  const float x0 = 12.f, sp = 216.f / (float)n;
+  char b[32]; char *o = b; for (const char *t = v->k[0].text; *t && o < b + 8; ) *o++ = *t++; for (const char *t = "  swing "; *t; ) *o++ = *t++;
+  { int a = sw < 0 ? 0 : sw; if (a >= 100) { *o++ = '1'; *o++ = '0'; *o++ = '0'; } else { if (a >= 10) *o++ = (char)('0' + a / 10); *o++ = (char)('0' + a % 10); } *o++ = '%'; *o = 0; }
+  gfx_text(g, &gfont_small, 12, 58, b, C_TXT, GA_LEFT);
+  for (int k = 0; k < 2; k++) { const int on = tg == 0 || tg == k + 1, x = 126 + k * 29; const uint16_t c = on ? (k ? C_T2 : C_NUM) : RGB(70, 70, 70);
+    if (on) gfx_rect(g, x, 58, 25, 16, c); else gfx_frame(g, x, 58, 25, 16, c);
+    gfx_text(g, &gfont_small, x + 12, 58, k ? "T2" : "T1", on ? C_BG : c, GA_CENTER); }
+  { const uint16_t c = lat ? C_NUM : RGB(70, 70, 70); gfx_frame(g, 186, 58, 42, 16, c); gfx_text(g, &gfont_small, 207, 58, "LATCH", c, GA_CENTER); }
+  gfx_rect(g, 12, 128, 216, 1, RGB(110, 110, 110));
+  for (int i = 0; i <= n; i++) gfx_rect(g, (int)(x0 + (float)i * sp), 128, 1, 7, RGB(110, 110, 110));
+  for (int i = 0; i < n; i++) {
+    const float off = (i & 1) ? (float)sw * 0.01f * sp : 0.f, x = x0 + (float)i * sp + off; int bw = (int)(sp * 0.5f); if (bw < 2) bw = 2;
+    const int h = hts[i & 7]; gfx_rect(g, (int)x, 128 - h, bw, h, C_NUM);
+    if ((i & 1) && sw > 0) gfx_rect(g, (int)(x0 + (float)i * sp), 138, (int)off + 1, 2, C_T2);
+  }
+}
+MS1_SZ static void lane(struct gfx *g, int x0, int x1, int y, int th, uint16_t c) { gfx_line(g, (float)x0, (float)y, (float)x1, (float)y, (float)th, c); gfx_disc(g, (float)x0, (float)y, (float)th * 0.5f, c); gfx_disc(g, (float)x1, (float)y, (float)th * 0.5f, c); }
+MS1_SZ static void plot_voice1(struct gfx *g, const struct view *v) {   /* gp = assign (0 mono, 1 poly, 2 unison), trigger, priority (0 last, 1 low, 2 high), detune 0..99: four voice lanes; poly a chord, mono one lane (the note priority picks it), unison one note spread by the detune */
+  const int as = v->gp[0], pr = v->gp[2]; static const int ys[4] = {135, 115, 95, 75};
+  gfx_frame(g, GX, GY, GW, GH + 1, RGB(70, 70, 70));
+  if (as == 2) { const int sp = v->gp[3] * 31 / 99; for (int i = 0; i < 4; i++) lane(g, 20, 220, 105 + (i * 2 - 3) * sp / 2, 8, C_NUM); }
+  else if (as == 0) { const int hi = pr == 2 ? 3 : pr == 1 ? 0 : 2; for (int i = 0; i < 4; i++) lane(g, 20 + i * 9, 220 - i * 5, ys[i], i == hi ? 9 : 2, i == hi ? C_NUM : RGB(70, 70, 70)); }
+  else for (int i = 0; i < 4; i++) lane(g, 20 + i * 9, 220 - i * 5, ys[i], 9, C_NUM);
+}
+MS1_SZ static void plot_seq1(struct gfx *g, const struct view *v) {   /* gp = resolution, last step (raw 0..15 = 1..16), type (0 forward, 1 reverse, 2 alt 1, 3 alt 2), key sync: the 16 steps, the last one marked, and the direction */
+  const int last = v->gp[1] + 1, ty = v->gp[2]; const float cw = 220.f / 16.f;
+  for (int i = 0; i < 16; i++) { const int x = 10 + (int)((float)i * cw), on = i < last;
+    if (on) gfx_rect(g, x + 1, 75, (int)cw - 2, 40, RGB(0, 100, 105));
+    gfx_frame(g, x + 1, 75, (int)cw - 1, 40, on ? C_NUM : RGB(60, 60, 60)); }
+  const int lx = 10 + (int)((float)last * cw); gfx_rect(g, lx - 1, 66, 2, 58, C_T2); gfx_text(g, &gfont_small, lx + 4, 55, "LAST STEP", C_T2, GA_LEFT);
+  const int a0 = 10, a1 = lx - 4, ay = 136;
+  gfx_rect(g, a0, ay - 1, a1 - a0, 3, C_NUM);
+  if (ty != 1) { gfx_line(g, (float)(a1 + 8), (float)ay, (float)(a1 - 3), (float)(ay - 7), 3.f, C_NUM); gfx_line(g, (float)(a1 + 8), (float)ay, (float)(a1 - 3), (float)(ay + 7), 3.f, C_NUM); }
+  if (ty != 0) { gfx_line(g, (float)(a0 - 8), (float)ay, (float)(a0 + 3), (float)(ay - 7), 3.f, C_NUM); gfx_line(g, (float)(a0 - 8), (float)ay, (float)(a0 + 3), (float)(ay + 7), 3.f, C_NUM); }
+}
 MS1_SZ static void scene_graph(struct gfx *g, const struct view *v) {
   gfx_clear(g, C_BG);
   scene_top(g, v);
   const uint16_t grid = RGB(70, 70, 70);
+  if (v->graph <= 11) {   /* the pages from the virtual patches on draw their own frames */
   gfx_frame(g, GX, GY, GW, GH + 1, grid);
   for (int i = 1; i < 4; i++) gfx_rect(g, GX + GW * i / 4, GY, 1, GH, grid);
   for (int i = 1; i < 4; i++) gfx_rect(g, GX, GY + GH * i / 4, GW, 1, i == 2 && v->graph >= 3 ? RGB(110, 110, 110) : grid);
+  }
   if (v->graph == 1) {
     curve_points(v, v->fegi != 0);
     if (v->fegi) curve(g, 1, RGB(0, 110, 120), 1.2f, 1);
@@ -272,6 +370,12 @@ MS1_SZ static void scene_graph(struct gfx *g, const struct view *v) {
   else if (v->graph == 9) plot_modfx(g, v);
   else if (v->graph == 10) plot_amp(g, v);
   else if (v->graph == 11) plot_arp1(g, v);
+  else if (v->graph == 12) plot_vpatch(g, v);
+  else if (v->graph == 13) plot_pmode(g, v);
+  else if (v->graph == 14) plot_keyvel(g, v);
+  else if (v->graph == 15) plot_arp2(g, v);
+  else if (v->graph == 16) plot_voice1(g, v);
+  else if (v->graph == 17) plot_seq1(g, v);
   scene_bars4(g, v);
   scene_frame(g, v);
   scene_bottom(g, v);

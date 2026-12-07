@@ -201,6 +201,26 @@ int main(int argc, char **argv) {
         FILE *df = fopen("/tmp/ms1_amp.ppm", "wb"); if (df) { fprintf(df, "P6\n240 240\n255\n"); for (int y = 0; y < 240; ++y) for (int x = 0; x < 240; ++x) { uint16_t p = screen[y][x]; fputc(((p >> 11) & 31) * 255 / 31, df); fputc(((p >> 5) & 63) * 255 / 63, df); fputc((p & 31) * 255 / 31, df); } fclose(df); }
         ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(40);
     }
+    /* virtual patch pages: source and destination plates, a cable that follows the intensity (cyan, orange when negative, unplugged at 0) */
+    {
+        groove_pages_forget(); groove_show_page(25); tick(40); unsigned h0, h1; GHASH(h0);
+        ctl.encoders[2] = 1; tick(40); GHASH(h1); CHECK(h1 != h0, "virtual patch graph follows the source"); h0 = h1;
+        ctl.encoders[3] = 1; tick(40); GHASH(h1); CHECK(h1 != h0, "virtual patch graph follows the destination"); h0 = h1;
+        ctl.encoders[4] = 120; tick(40); GHASH(h1); CHECK(h1 != h0, "virtual patch graph follows the intensity"); h0 = h1;
+        int cyn = 0, org = 0; for (int y = 56; y < 154; ++y) for (int x = 10; x < 230; ++x) { const uint16_t px = screen[y][x]; cyn += px == 0x07FF; org += (px >> 11) > 28 && ((px >> 5) & 63) > 40 && (px & 31) < 4; }
+        CHECK(cyn > 200 && org == 0, "positive patch: cyan cable (%d cyan, %d orange)", cyn, org);
+        ctl.encoders[4] = -127; tick(40); GHASH(h1); CHECK(h1 != h0, "virtual patch graph follows a negative intensity"); h0 = h1;
+        cyn = org = 0; for (int y = 56; y < 154; ++y) for (int x = 10; x < 230; ++x) { const uint16_t px = screen[y][x]; cyn += px == 0x07FF; org += (px >> 11) > 28 && ((px >> 5) & 63) > 40 && (px & 31) < 4; }
+        CHECK(org > 200 && cyn == 0, "negative patch: orange cable (%d cyan, %d orange)", cyn, org);
+        for (int i = 0; i < 140 && ms1_app_program()[38 + 45] != 64; ++i) { ctl.encoders[4] = 1; tick(60); ctl.encoders[4] = 0; tick(30); }
+        tick(40); CHECK(ms1_app_program()[38 + 45] == 64, "intensity reaches 0 (byte %d)", ms1_app_program()[38 + 45]);
+        GHASH(h1); CHECK(h1 != h0, "virtual patch graph redraws at 0 (cable unplugged)");
+        cyn = org = 0; for (int y = 56; y < 154; ++y) for (int x = 10; x < 230; ++x) { const uint16_t px = screen[y][x]; cyn += px == 0x07FF; org += (px >> 11) > 28 && ((px >> 5) & 63) > 40 && (px & 31) < 4; }
+        CHECK(cyn == 0 && org == 0, "intensity 0: no coloured cable (%d cyan, %d orange)", cyn, org);
+        FILE *df = fopen("/tmp/ms1_vp0.ppm", "wb"); if (df) { fprintf(df, "P6\n240 240\n255\n"); for (int y = 0; y < 240; ++y) for (int x = 0; x < 240; ++x) { uint16_t p = screen[y][x]; fputc(((p >> 11) & 31) * 255 / 31, df); fputc(((p >> 5) & 63) * 255 / 63, df); fputc((p & 31) * 255 / 31, df); } fclose(df); }
+        for (int k = 1; k < 4; ++k) { groove_show_page(25 + (unsigned)k); tick(40); GHASH(h1); CHECK(h1 != 0, "virtual patch %d page draws", k + 1); }
+        ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(40);
+    }
     /* ARP 1/2 page: the graph shows the held keys; type, range and gate redraw it; nothing is drawn without keys; the tempo stops at 20 */
     {
         ctl.buttons = 1u << 10; tick(300); ctl.buttons = 0; tick(40);   /* hold ARP: the arpeggiator settings */
@@ -891,6 +911,25 @@ int main(int argc, char **argv) {
           int off = 0, full = 0; for (unsigned f = 0; f < 16; ++f) { off += (fm1_ledpwm_bits(tab, f, 3) & 4) != 0; full += (fm1_ledpwm_bits(tab, f, 3) & 0x10) != 0; }
           CHECK(off == 0 && full == 16, "ledpwm level 0 turns a LED off, level above 8 stays full (%d %d)", off, full);
           fm1_ledpwm_set(tab, 11, 1, 8); CHECK(fm1_ledpwm_bits(tab, 0, 10) == 0, "a column outside the matrix is ignored"); }
+    /* the pages with a picture of their own: Program Mode, Key/Velocity, ARP 2/2, Voice 1/2, SEQ 1/2 follow their parameters and draw something */
+    {
+#define PGCHK(name, enc, d) do { ctl.encoders[enc] = (d); tick(40); GHASH(h1); CHECK(h1 != h0, name); h0 = h1; } while (0)
+#define DUMP(fn) do { FILE *df_ = fopen(fn, "wb"); if (df_) { fprintf(df_, "P6\n240 240\n255\n"); for (int y = 0; y < 240; ++y) for (int x = 0; x < 240; ++x) { uint16_t p_ = screen[y][x]; fputc(((p_ >> 11) & 31) * 255 / 31, df_); fputc(((p_ >> 5) & 63) * 255 / 63, df_); fputc((p_ & 31) * 255 / 31, df_); } fclose(df_); } } while (0)
+#define LIT(n) do { n = 0; for (int y = 56; y < 154; ++y) for (int x = 10; x < 230; ++x) n += screen[y][x] != 0; } while (0)
+        unsigned h0, h1; int lit;
+        groove_pages_forget(); groove_show_page(22); tick(40); GHASH(h0); LIT(lit); CHECK(lit > 400, "PROGRAM MODE draws the keyboard (%d)", lit);
+        PGCHK("PROGRAM MODE: mode", 2, 1); PGCHK("PROGRAM MODE: voices", 3, 1); PGCHK("PROGRAM MODE: split note", 4, 6); DUMP("/tmp/ms1_pm_split.ppm"); PGCHK("PROGRAM MODE: layer", 2, 1); DUMP("/tmp/ms1_pm_layer.ppm");
+        groove_show_page(4); tick(40); GHASH(h0); LIT(lit); CHECK(lit > 200, "KEY/VELOCITY draws the plots (%d)", lit);
+        PGCHK("KEY/VELOCITY: filter key", 2, -12); PGCHK("KEY/VELOCITY: filter velocity", 3, -12); PGCHK("KEY/VELOCITY: amp key", 4, -12); PGCHK("KEY/VELOCITY: amp velocity", 5, -12);
+        groove_show_page(14); tick(40); GHASH(h0); LIT(lit); CHECK(lit > 200, "ARP 2/2 draws the timeline (%d)", lit);
+        PGCHK("ARP 2/2: resolution", 2, 1); PGCHK("ARP 2/2: swing", 3, 20); PGCHK("ARP 2/2: latch", 4, 1); PGCHK("ARP 2/2: target", 5, 1); DUMP("/tmp/ms1_arp2.ppm");
+        groove_show_page(23); tick(40); GHASH(h0); LIT(lit); CHECK(lit > 200, "VOICE 1/2 draws the lanes (%d)", lit);
+        PGCHK("VOICE 1/2: assign (mono)", 2, -1); PGCHK("VOICE 1/2: priority", 4, 1); PGCHK("VOICE 1/2: assign (poly)", 2, 1); PGCHK("VOICE 1/2: assign (unison)", 2, 1); PGCHK("VOICE 1/2: detune", 5, 20); DUMP("/tmp/ms1_v1_unison.ppm");
+        groove_show_page(15); tick(40); GHASH(h0); LIT(lit); CHECK(lit > 200, "SEQ 1/2 draws the steps (%d)", lit);
+        PGCHK("SEQ 1/2: last step", 3, -4); PGCHK("SEQ 1/2: type", 4, 1);
+        ctl.encoders[3] = 0; ctl.encoders[2] = 0; ctl.encoders[4] = 0; ctl.encoders[5] = 0;
+        ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(40);
+    }
     }
     printf(fails ? "FAILED (%d)\n" : "all app tests passed\n", fails);
     return fails != 0;

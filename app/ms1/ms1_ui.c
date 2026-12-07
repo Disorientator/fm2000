@@ -18,7 +18,7 @@ enum { ROWS = 15, CELL_H = 16 };   /* the screen is sent as 15 bands of 16 rows 
 #define COL_GREEN 0x07E0
 #define COL_GREY 0xAD55
 
-#define MS1_SHOWN_VERSION "1.3.0"
+#define MS1_SHOWN_VERSION "1.3.1"
 static uint16_t dirty_rows;
 static uint8_t splash_on; static uint32_t splash_t0, splash_ms;   /* power-up splash, about 1.5 s; any button or key skips it */
 static uint16_t band[FM1_SCREEN_WIDTH * CELL_H] __attribute__((aligned(32)));
@@ -206,7 +206,7 @@ MS1_SZ static unsigned gfx_dirty(const struct view *a, const struct view *b) {  
         for (unsigned i = 0; i < 4; ++i) if (memcmp(&a->k[i], &b->k[i], sizeof a->k[i])) m |= band_mask(158, 201);
         if (memcmp(a->notice, b->notice, sizeof a->notice)) m |= band_mask(201, 222);
     } else if (a->graph) {
-        if (a->ftype != b->ftype || a->fcut != b->fcut || a->fres != b->fres || a->fegi != b->fegi || memcmp(a->gp, b->gp, sizeof a->gp)) m |= band_mask(52, 158);
+        if (a->ftype != b->ftype || a->fcut != b->fcut || a->fres != b->fres || a->fegi != b->fegi || memcmp(a->gp, b->gp, sizeof a->gp) || (a->graph == 12 && (strcmp(a->k[0].text, b->k[0].text) || strcmp(a->k[1].text, b->k[1].text)))) m |= band_mask(52, 158);
         for (unsigned i = 0; i < 4; ++i) if (memcmp(&a->k[i], &b->k[i], sizeof a->k[i])) m |= band_mask(158, 201);
         if (memcmp(a->title, b->title, sizeof a->title) || memcmp(a->notice, b->notice, sizeof a->notice)) m |= band_mask(201, 222);
     } else if (a->kind == 6) {
@@ -368,6 +368,12 @@ MS1_SZ static void gfx_build(struct view *v, const uint8_t *p, const uint8_t *t,
     else if (page_i == 0) v->graph = 7;
     else if (page_i == 11) v->graph = 9;
     else if (page_i == 5) v->graph = 10;
+    else if (page_i >= PAGE_VPATCH && page_i < PAGE_VPATCH + 4) v->graph = 12;   /* virtual patches: a cable between the source and the destination */
+    else if (page_i == PAGE_MODE) v->graph = 13;
+    else if (page_i == 4) v->graph = 14;
+    else if (page_i == 14) v->graph = 15;
+    else if (page_i == 23) v->graph = 16;
+    else if (page_i == 15) v->graph = 17;
     else if (page_i == 13) { v->graph = 11; v->ftype = (int)ms1_app_arp_held(); }   /* ARP 1/2: the held keys shape the pattern */
     else if (page_i == 1) { v->graph = 8; v->ftype = t[7] & 7; }   /* OSC 2: the OSC 1 wave rides along for the ring modulation drawing */
     if (page_i <= 12) last_edit = (uint8_t)page_i; else if (page_i >= PAGE_VPATCH && page_i < PAGE_VPATCH + 4) last_edit = 13;
@@ -386,8 +392,9 @@ MS1_SZ static void gfx_build(struct view *v, const uint8_t *p, const uint8_t *t,
         const struct param *pr = resolve(&pages[page_i].p[i], p, t);
         const int val = param_get(pr, p, t), lo = param_lo(pr);
         struct knobview *k = &v->k[i];
-        if (v->graph == 2 || v->graph == 4 || v->graph == 6 || v->graph == 7 || v->graph == 8 || v->graph == 9 || v->graph == 10 || v->graph == 11) v->gp[i] = val;
+        if (v->graph == 2 || v->graph == 4 || v->graph == 6 || v->graph == 7 || v->graph == 8 || v->graph == 9 || v->graph == 10 || v->graph == 11 || v->graph >= 13) v->gp[i] = val;
         else if (v->graph == 5) v->gp[i] = (i == 2 && pr->names) ? val * 127 / 14 : val;   /* delay: type, sync, time (a note value scaled to 0..127 when synced), depth */
+        else if (v->graph == 12 && i == 2) v->gp[0] = val;
         else if (v->graph == 3 && i == 0) v->gp[0] = val;
         else if (v->graph == 3 && i == 3) v->gp[1] = pr->names ? val * 127 / 14 : val;
         k->label = labs[page_i][i]; k->v = (float)(val - lo) / (float)(pr->hi - lo); k->bipolar = pr->is_signed != 0;
