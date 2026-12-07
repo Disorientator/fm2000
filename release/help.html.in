@@ -51,7 +51,7 @@ footer{margin-top:36px;padding-top:18px;border-top:1px solid var(--line);color:v
 <h2 id="screen">The display</h2>
 <div class="card"><ul>
 <li><b>Top:</b> the program slot (for example A01) and mode (Single, Split or Layer), then the program name. A red <b>OVR</b> in the top-right corner appears if the processor was overloaded.</li>
-<li><b>Middle:</b> the four parameters of the current page. Most pages show four bars with values, which the four knobs control in order, left to right. Most pages show a live graph above the four values: the oscillator waves, the mixer levels and glide, the filter response, the amp, the envelopes, the LFO shape, the delay echoes, the mod FX sweep and the EQ curve, and on the first arpeggiator page the arpeggiator pattern for the keys you hold. The rest (key / velocity, the second arpeggiator page and the global and program pages) show the four bars.</li>
+<li><b>Middle:</b> the four parameters of the current page, as bars with values that the four knobs control in order, left to right. Most pages also show a live graph above them: the oscillator waves, the mixer levels and glide, the filter response, the amp, the envelopes, the LFO shape, the delay echoes, the mod FX sweep and the EQ curve, and on the first arpeggiator page the arpeggiator pattern for the keys you hold. The key / velocity page and the second arpeggiator page have only the bars, and the sequencer, pattern, song, global and program pages have screens of their own (see the <a href="page-map.png">page map</a>).</li>
 <li><b>Bottom bar:</b> the current timbre (T1 or T2; the label shows in orange for two seconds after SEL switches it), the voice mode (Mono, Poly or Unison), <b>ARP</b>, <b>SEQ</b> and <b>PAT</b> (ARP and SEQ light up when switched on; PAT is green while the pattern plays and red while record mode is on), the octave shift, and the name of the current page in the middle of the line above.</li>
 <li>A short message (for example PRESS SAVE AGAIN) appears briefly when something needs your attention.</li>
 </ul></div>
@@ -104,6 +104,7 @@ footer{margin-top:36px;padding-top:18px;border-top:1px solid var(--line);color:v
 <tr><td>Patch overview (hold GLO)</td><td>Two read-only pages that show the whole patch at a glance. The first is the audio path: oscillators, noise, mixer, filter, amp, mod FX, delay and EQ with their main values. The second is the modulation: LFO 1 and 2, the filter and amp envelopes and the four virtual patches. The ALGORITHM knob switches between them. The block you edited last has an orange frame; blocks that are off (noise at 0, a flat EQ, a virtual patch with no intensity) are greyed. The knobs change nothing on these pages.</td></tr>
 <tr><td>System (GLO, second page)</td><td>Pattern save (Auto or Manual; turn KNOB 1 to change it), then Song mode (Loop or Once; KNOB 2), Peak DSP load, Overruns and Firmware version (read only)</td></tr>
 </table></div>
+<p><a href="page-map.png" download>Download the page map</a> (PNG, 6388 &times; 4140): every page of the unit with its screen, one column per button and one row per page, in the order the button steps through them.</p>
 
 <h2 id="programs">Saving programs</h2>
 <div class="card"><ul>

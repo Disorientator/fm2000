@@ -121,9 +121,10 @@ if ($export -replace [regex]::Escape($qrLib), '' -match '/\*MS1_[A-Z_]+\*/') { t
 $help = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'release\help.html.in')).Replace('/*MS1_NAME*/', [Net.WebUtility]::HtmlEncode($ProductName))
 if ($help -match '/\*MS1_[A-Z_]+\*/') { throw 'Unexpanded placeholder in the help page.' }
 [IO.File]::WriteAllText((Join-Path $out 'help.html'), $help, $utf8)
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'release\page-map.png') -Destination (Join-Path $out 'page-map.png') -Force
 # 5. extras for static hosting, checksums
 [IO.File]::WriteAllText((Join-Path $out '_headers'), "/*`n  X-Content-Type-Options: nosniff`n  Referrer-Policy: no-referrer`n/index.html`n  Cache-Control: no-cache`n/`n  Cache-Control: no-cache`n", $utf8)
-$sums = foreach ($f in @('index.html', 'bank.html', 'export.html', 'help.html', 'FM2000-Presets.syx', $fwName, "source\$zipName")) { '{0}  {1}' -f (Hash (Join-Path $out $f)), $f.Replace('\', '/') }
+$sums = foreach ($f in @('index.html', 'bank.html', 'export.html', 'help.html', 'page-map.png', 'FM2000-Presets.syx', $fwName, "source\$zipName")) { '{0}  {1}' -f (Hash (Join-Path $out $f)), $f.Replace('\', '/') }
 [IO.File]::WriteAllText((Join-Path $out 'SHA256SUMS.txt'), (($sums -join "`n") + "`n"), $utf8)
 Write-Host "Release folder: $out"
 Get-ChildItem -LiteralPath $out -Recurse -File | ForEach-Object { Write-Host ('  {0,10:N0}  {1}' -f $_.Length, $_.FullName.Substring($out.Length + 1)) }

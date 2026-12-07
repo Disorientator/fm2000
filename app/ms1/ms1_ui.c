@@ -463,7 +463,8 @@ MS1_SZ static void page_group(unsigned p, unsigned *first, unsigned *count) {   
 }
 static uint8_t group_last[32];   /* the page last shown in each group (indexed by the first page of the group) */
 #ifdef FM1_HOST_TEST
-void groove_pages_forget(void) { memset(group_last, 0, sizeof group_last); }   /* host tests only: start every button from the first page of its group */
+void groove_pages_forget(void) { memset(group_last, 0, sizeof group_last); }
+void groove_show_page(unsigned p) { page_i = p; state_dirty = 1; }   /* host tools only (tests/page_shots.c): show a page directly */   /* host tests only: start every button from the first page of its group */
 #endif
 MS1_SZ static void goto_page(unsigned first, unsigned count) {   /* button: from another group, return to the page you were last on in this group; press again for the next page in it */
     if (page_i >= first && page_i + 1 < first + count) page_i = page_i + 1;

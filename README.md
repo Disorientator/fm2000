@@ -78,6 +78,7 @@ FM-2000 is the product name; the source uses the internal codename "MS1" (`app/m
 | `app/board/fm1_input.h`, `panel.c`, `fm1_ledpwm.h` | LED brightness: the stock scan code gets eight brightness phases, `fm1_led_level(key, 0..8)` is new (`fm1_led_set` is unchanged and means full); `fm1_led_play_green(0..8)` drives PLAY/STOP's second, green LED (column 8, LED line 1, no key there); `fm1_ledpwm.h` is the table logic, tested on the host |
 | `release/` | templates for the flasher, bank uploader, patch export and help pages, plus the preset bank |
 | `tests/host_app_test.c` | host test against a fake SDK (flash, MIDI, SysEx, screen, controls) |
+| `tests/page_shots.c`, `tests/make_pagemap.py`, `release/page-map.png` | the page map download on the help page: `page_shots.c` is a host tool that runs the app and captures every page with the firmware's own renderer (usage in its header) into a sprite sheet; `make_pagemap.py` lays the sheet out as `page-map.png` (6388x4140), which `Make-MS1-Release.ps1` copies into the site. Regenerate it when a screen changes |
 | `tests/audio_golden.c`, `audio_golden_fm2000.txt` | audio regression test: renders every preset in three playing scenarios and compares a hash of the audio with the stored list, so changes meant to leave the sound alone can be proved to do so |
 
 ## SysEx reference
