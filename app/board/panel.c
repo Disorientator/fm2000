@@ -54,3 +54,9 @@ void fm1_led_level(unsigned key, unsigned level)
 {
     fm1_led_pwm_key(key, level);
 }
+
+/* FM-2000: the green LED of PLAY/STOP, 0 (off) .. 8 (full). */
+void fm1_led_play_green(unsigned level)
+{
+    fm1_led_pwm_play_green(level);
+}

@@ -247,6 +247,7 @@ static void build_dwgs(int n, int16_t tab16[MS1_DWGS_LEN]) {
   float pk = 1e-6f; for (int i = 0; i < MS1_DWGS_LEN; i++) pk = ms1_maxf(pk, ms1_absf(tab[i]));
   for (int i = 0; i < MS1_DWGS_LEN; i++) tab16[i] = (int16_t)(tab[i] / pk * 32000.f);
 }
+void ms1_dwgs_preview(int n, int16_t tab16[MS1_DWGS_LEN]) { build_dwgs(n, tab16); }   /* the OSC 1 graph draws the same table the audio uses */
 static int stage_from_raw(struct ms1_synth *s, int full) {
   struct ms1_staged *st = &s->stage;
   ms1_decode_program(s->ctlRaw, &st->prog);
@@ -356,6 +357,7 @@ static MS1_AUDIO_CODE float osc2_tune_semis(int t) {
   if (a < kx[8]) { while (i < 7 && a >= kx[i + 1]) i++; r = ks[i] + (a - kx[i]) * (ks[i + 1] - ks[i]) / (kx[i + 1] - kx[i]); }
   return t < 0 ? -r : r;
 }
+float ms1_osc2_tune_preview(int t) { return osc2_tune_semis(t); }   /* the OSC 2 graph uses the same tune law as the audio */
 static const float kNoteRatio[15] MS1_AUDIO_DATA = { 1, .75f, 2.f/3, .5f, .375f, 1.f/3, .25f, .1875f, 1.f/6, .125f, 3.f/32, 1.f/12, 1.f/16, 1.f/24, 1.f/32 };
 static MS1_AUDIO_CODE float lfo_hz(const struct ms1_lfo *l, float modOct, float tempo, const struct ms1_calib *c) {
   if (l->tempoSync) return 1.f / ((240.f / (float)tempo) * kNoteRatio[l->syncNote > 14 ? 14 : l->syncNote]);

@@ -24,7 +24,7 @@ int fm1_midi_send_port(unsigned p, const uint8_t *m, size_t n) { (void)p; if (n 
 static struct fm1_controls ctl; static uint64_t leds;   /* 41 LEDs: 14 buttons, 27 keys */
 #define KEYLEDS ((uint32_t)((leds >> 14) & 0x7FFFFFF))
 void fm1_controls_init(void) {} void fm1_controls_read(struct fm1_controls *s) { *s = ctl; memset(ctl.encoders, 0, sizeof ctl.encoders); }
-static uint8_t lvl[41]; void fm1_led_level(unsigned k, unsigned l) { lvl[k % 41] = (uint8_t)l; }   /* button brightness 0..8 */
+static uint8_t lvl[41], play_green; void fm1_led_play_green(unsigned l) { play_green = (uint8_t)l; } void fm1_led_level(unsigned k, unsigned l) { lvl[k % 41] = (uint8_t)l; }   /* button brightness 0..8 */
 void fm1_led_set(unsigned k, int on) { if (k < 14) lvl[k] = on ? 8 : 0; if (on) leds |= 1ull << (k & 63); else leds &= ~(1ull << (k & 63)); }
 void fm1_screen_init(void) {} void fm1_screen_fill(unsigned x, unsigned y, unsigned w, unsigned h, uint16_t c) { (void)x; (void)y; (void)w; (void)h; (void)c; }
 static int submits; static uint16_t screen[240][240];
@@ -49,6 +49,7 @@ static size_t read_file(const char *p, uint8_t *b, size_t cap) { FILE *f = fopen
 static void pack7(const uint8_t *in, int n, uint8_t *out, int *olen) {
     int o = 0; for (int i = 0; i < n; i += 7) { int m = 0, k = (n - i < 7 ? n - i : 7); out[o] = 0; for (int j = 0; j < k; ++j) { if (in[i + j] & 0x80) m |= 1 << j; out[o + 1 + j] = in[i + j] & 0x7F; } out[o] = (uint8_t)m; o += 1 + k; } *olen = o; }
 
+void groove_pages_forget(void);
 int main(int argc, char **argv) {
     memset(flash, 0xFF, sizeof flash);
     groove_screen_init();                 /* initialises app + display */
@@ -121,6 +122,141 @@ int main(int argc, char **argv) {
         for (int i = 0; i < 5; ++i) { ctl.encoders[5] = 1; tick(1); ctl.encoders[5] = -1; tick(1); }
         CHECK(memcmp(before, ms1_app_program(), 254) == 0, "KNOB 4 on a three-parameter page changed the program");
         ctl.encoders[4] = 1; tick(1); CHECK(memcmp(before, ms1_app_program(), 254) != 0, "KNOB 3 on MOD FX should still edit");
+    }
+    /* DELAY page: the echo graph follows type, time and depth */
+    {
+        groove_pages_forget(); ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(40); ctl.buttons = 1u << 2; tick(3); ctl.buttons = 0; tick(40);   /* HOME, FX: DELAY */
+        unsigned h0 = 0, h1; const unsigned hashbox = 0;
+        #define GHASH(h) do { h = 2166136261u; for (int y = 56; y < 154; ++y) for (int x = 10; x < 230; ++x) h = (h ^ screen[y][x]) * 16777619u; } while (0)
+        (void)hashbox; GHASH(h0);
+        ctl.encoders[4] = 6; tick(40); GHASH(h1); CHECK(h1 != h0, "DELAY graph changes with the time knob"); h0 = h1;
+        ctl.encoders[5] = ms1_app_program()[21] > 60 ? -30 : 30; tick(40); GHASH(h1); CHECK(h1 != h0, "DELAY graph changes with the depth knob"); h0 = h1;
+        ctl.encoders[2] = 1; tick(40); GHASH(h1); CHECK(h1 != h0, "DELAY graph changes with the type"); h0 = h1;
+        ctl.encoders[3] = 1; tick(40); ctl.encoders[4] = 3; tick(40); GHASH(h1); CHECK(h1 != h0, "DELAY graph follows the time with sync on");
+        int cy = 0; for (int y = 56; y < 154; ++y) for (int x = 10; x < 230; ++x) cy += screen[y][x] != 0; CHECK(cy > 200, "DELAY graph is drawn (%d lit pixels in the box)", cy);
+        FILE *df = fopen("/tmp/ms1_delay.ppm", "wb"); if (df) { fprintf(df, "P6\n240 240\n255\n"); for (int y = 0; y < 240; ++y) for (int x = 0; x < 240; ++x) { uint16_t p = screen[y][x]; fputc(((p >> 11) & 31) * 255 / 31, df); fputc(((p >> 5) & 63) * 255 / 63, df); fputc((p & 31) * 255 / 31, df); } fclose(df); }
+        ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(40);
+    }
+    /* MIXER/PORTA page: level bars and the glide follow the four knobs */
+    {
+        ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(40);
+        for (int i = 0; i < 5; ++i) { ctl.buttons = 1u << 6; tick(3); ctl.buttons = 0; tick(3); }   /* EDIT x5 from the filter page: EG, amp, osc 1, osc 2, mixer */
+        tick(40); unsigned h0, h1;
+        GHASH(h0);
+        for (int k = 2; k < 6; ++k) { ctl.encoders[k] = ms1_app_program()[38 + (k == 5 ? 15 : 14 + k)] > 60 ? -25 : 25; tick(40); GHASH(h1); CHECK(h1 != h0, "MIXER graph changes with knob %d", k - 1); h0 = h1; }
+        int cy = 0; for (int y = 56; y < 154; ++y) for (int x = 10; x < 230; ++x) cy += screen[y][x] != 0; CHECK(cy > 300, "MIXER graph is drawn (%d lit pixels in the box)", cy);
+        FILE *df = fopen("/tmp/ms1_mixer.ppm", "wb"); if (df) { fprintf(df, "P6\n240 240\n255\n"); for (int y = 0; y < 240; ++y) for (int x = 0; x < 240; ++x) { uint16_t p = screen[y][x]; fputc(((p >> 11) & 31) * 255 / 31, df); fputc(((p >> 5) & 63) * 255 / 63, df); fputc((p & 31) * 255 / 31, df); } fclose(df); }
+        ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(40);
+    }
+    /* OSC 1 page: the wave drawing follows the wave and its controls */
+    {
+        ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(40);
+        for (int i = 0; i < 3; ++i) { ctl.buttons = 1u << 6; tick(3); ctl.buttons = 0; tick(3); }   /* EDIT x3 from the filter page: EG, amp, osc 1 */
+        tick(40); unsigned h0, h1; GHASH(h0);
+        for (int w = 1; w <= 6; ++w) { ctl.encoders[2] = 1; tick(40); GHASH(h1); CHECK(h1 != h0, "OSC 1 graph differs for wave %d", w); h0 = h1;
+            { char fn[40]; snprintf(fn, sizeof fn, "/tmp/osc1_w%d.ppm", w); FILE *df = fopen(fn, "wb"); if (df) { fprintf(df, "P6\n240 240\n255\n"); for (int y = 0; y < 240; ++y) for (int x = 0; x < 240; ++x) { uint16_t p = screen[y][x]; fputc(((p >> 11) & 31) * 255 / 31, df); fputc(((p >> 5) & 63) * 255 / 63, df); fputc((p & 31) * 255 / 31, df); } fclose(df); } } }
+        ctl.encoders[2] = -1; tick(40); GHASH(h0); ctl.encoders[5] = 7; tick(40); GHASH(h1); CHECK(h1 != h0, "OSC 1 graph follows the DWGS number"); h0 = h1;
+        ctl.encoders[2] = -4; tick(40); ctl.encoders[3] = 30; tick(40); GHASH(h0); ctl.encoders[3] = 30; tick(40); GHASH(h1); CHECK(h1 != h0, "OSC 1 pulse graph follows control 1"); h0 = h1;
+        ctl.encoders[2] = -1; tick(40); GHASH(h0); ctl.encoders[3] = 30; tick(40); GHASH(h1); CHECK(h1 != h0, "OSC 1 saw graph follows control 1");
+        int cy = 0; for (int y = 56; y < 154; ++y) for (int x = 10; x < 230; ++x) cy += screen[y][x] != 0; CHECK(cy > 300, "OSC 1 graph is drawn (%d lit pixels in the box)", cy);
+        ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(40);
+    }
+    /* OSC 2 page: wave, ring / sync, semitone and tune redraw the graph */
+    {
+        ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(40);
+        for (int i = 0; i < 4; ++i) { ctl.buttons = 1u << 6; tick(3); ctl.buttons = 0; tick(3); }   /* EDIT x4 from the filter page: EG, amp, osc 1, osc 2 */
+        tick(40); unsigned h0, h1; GHASH(h0);
+        ctl.encoders[2] = 1; tick(40); GHASH(h1); CHECK(h1 != h0, "OSC 2 graph follows the wave"); h0 = h1;
+        ctl.encoders[3] = 1; tick(40); GHASH(h1); CHECK(h1 != h0, "OSC 2 graph shows ring"); h0 = h1;
+        ctl.encoders[3] = 1; tick(40); GHASH(h1); CHECK(h1 != h0, "OSC 2 graph shows sync"); h0 = h1;
+        ctl.encoders[4] = 5; tick(40); GHASH(h1); CHECK(h1 != h0, "OSC 2 graph follows the semitone"); h0 = h1;
+        ctl.encoders[5] = 20; tick(40); GHASH(h1); CHECK(h1 != h0, "OSC 2 graph follows the tune");
+        int cy = 0; for (int y = 56; y < 154; ++y) for (int x = 10; x < 230; ++x) cy += screen[y][x] != 0; CHECK(cy > 300, "OSC 2 graph is drawn (%d lit pixels in the box)", cy);
+        FILE *df = fopen("/tmp/ms1_osc2.ppm", "wb"); if (df) { fprintf(df, "P6\n240 240\n255\n"); for (int y = 0; y < 240; ++y) for (int x = 0; x < 240; ++x) { uint16_t p = screen[y][x]; fputc(((p >> 11) & 31) * 255 / 31, df); fputc(((p >> 5) & 63) * 255 / 63, df); fputc((p & 31) * 255 / 31, df); } fclose(df); }
+        ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(40);
+    }
+    /* MOD FX page: type, speed and depth redraw the graph */
+    {
+        groove_pages_forget(); ctl.buttons = 1u << 2; tick(3); ctl.buttons = 0; tick(3); ctl.encoders[1] = 1; tick(3); ctl.encoders[1] = 0; tick(40);   /* FX button, ALGORITHM: DELAY -> MOD FX */
+        unsigned h0, h1; GHASH(h0);
+        ctl.encoders[3] = 30; tick(40); GHASH(h1); CHECK(h1 != h0, "MOD FX graph follows the speed"); h0 = h1;
+        ctl.encoders[4] = -40; tick(40); GHASH(h1); CHECK(h1 != h0, "MOD FX graph follows the depth"); h0 = h1;
+        ctl.encoders[2] = -3; tick(40); GHASH(h0);   /* chorus/flanger */
+        for (int t = 0; t < 3; ++t) { if (t) { ctl.encoders[2] = 1; tick(40); GHASH(h1); CHECK(h1 != h0, "MOD FX graph follows the type (%d)", t); h0 = h1; }
+            int cy = 0; for (int y = 56; y < 154; ++y) for (int x = 10; x < 230; ++x) cy += screen[y][x] != 0; CHECK(cy > 150, "MOD FX graph is drawn (%d lit pixels, type step %d)", cy, t);
+            char fn[40]; sprintf(fn, "/tmp/ms1_modfx%d.ppm", t); FILE *df = fopen(fn, "wb"); if (df) { fprintf(df, "P6\n240 240\n255\n"); for (int y = 0; y < 240; ++y) for (int x = 0; x < 240; ++x) { uint16_t p = screen[y][x]; fputc(((p >> 11) & 31) * 255 / 31, df); fputc(((p >> 5) & 63) * 255 / 63, df); fputc((p & 31) * 255 / 31, df); } fclose(df); } }
+        ctl.encoders[3] = 40; tick(40); GHASH(h1); CHECK(h1 != h0, "MOD FX phaser graph follows the speed");
+        ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(40);
+    }
+    /* AMP page: level, pan and distortion redraw the graph */
+    {
+        ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(40);
+        for (int i = 0; i < 2; ++i) { ctl.buttons = 1u << 6; tick(3); ctl.buttons = 0; tick(3); }   /* EDIT x2 from the filter page: KEY/VEL, AMP */
+        tick(40); unsigned h0, h1; GHASH(h0);
+        ctl.encoders[2] = -30; tick(40); GHASH(h1); CHECK(h1 != h0, "AMP graph follows the level"); h0 = h1;
+        ctl.encoders[3] = 20; tick(40); GHASH(h1); CHECK(h1 != h0, "AMP graph follows the pan"); h0 = h1;
+        ctl.encoders[5] = 1; tick(40); GHASH(h1); CHECK(h1 != h0, "AMP graph follows the distortion"); h0 = h1;
+        ctl.encoders[5] = -1; tick(40); GHASH(h1); CHECK(h1 != h0, "AMP graph follows the distortion (off)");
+        int cy = 0; for (int y = 56; y < 154; ++y) for (int x = 10; x < 230; ++x) cy += screen[y][x] != 0; CHECK(cy > 150, "AMP graph is drawn (%d lit pixels)", cy);
+        FILE *df = fopen("/tmp/ms1_amp.ppm", "wb"); if (df) { fprintf(df, "P6\n240 240\n255\n"); for (int y = 0; y < 240; ++y) for (int x = 0; x < 240; ++x) { uint16_t p = screen[y][x]; fputc(((p >> 11) & 31) * 255 / 31, df); fputc(((p >> 5) & 63) * 255 / 63, df); fputc((p & 31) * 255 / 31, df); } fclose(df); }
+        ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(40);
+    }
+    /* ARP 1/2 page: the graph shows the held keys; type, range and gate redraw it; nothing is drawn without keys; the tempo stops at 20 */
+    {
+        ctl.buttons = 1u << 10; tick(300); ctl.buttons = 0; tick(40);   /* hold ARP: the arpeggiator settings */
+        unsigned he, h0, h1; GHASH(he);                                 /* no keys: empty graph */
+        CHECK(!(ms1_app_program()[32] & 0x80), "the arpeggiator is off for the next check");
+        ctl.keys = 1u << 7; tick(40); GHASH(h1); CHECK(h1 != he, "ARP graph shows a held key with the arpeggiator off");
+        ctl.keys = (1u << 7) | (1u << 9); tick(40); GHASH(h0); CHECK(h0 != h1, "and two keys with the arpeggiator off");
+        ctl.keys = 0; tick(40); GHASH(h1); CHECK(h1 == he, "and nothing again after the release");
+        ctl.buttons = 1u << 10; tick(3); ctl.buttons = 0; tick(40);     /* a short press: the arpeggiator on */
+        ctl.encoders[3] = -5; tick(40); GHASH(h1); CHECK(h1 == he, "ARP graph is empty without keys");
+        ctl.keys = 1u << 7; tick(40); GHASH(h1); CHECK(h1 != he, "ARP graph follows one held key"); h0 = h1;
+        ctl.keys = (1u << 7) | (1u << 9); tick(40); GHASH(h1); CHECK(h1 != h0, "ARP graph follows two held keys");
+        ctl.keys = (1u << 7) | (1u << 9) | (1u << 11); tick(40); GHASH(h0);
+        for (int ty = 1; ty < 6; ++ty) { ctl.encoders[3] = 1; tick(40); GHASH(h1); CHECK(h1 != h0, "ARP graph follows the type (%d)", ty); h0 = h1;
+            int cy = 0; for (int y = 56; y < 154; ++y) for (int x = 10; x < 230; ++x) cy += screen[y][x] != 0; CHECK(cy > 100, "ARP graph is drawn (%d lit pixels, type %d)", cy, ty); }
+        ctl.encoders[3] = -5; tick(40); GHASH(h0);
+        ctl.encoders[4] = 1; tick(40); GHASH(h1); CHECK(h1 != h0, "ARP graph follows the range"); h0 = h1;
+        ctl.encoders[5] = -20; tick(40); GHASH(h1); CHECK(h1 != h0, "ARP graph follows the gate");
+        FILE *df = fopen("/tmp/ms1_arp1.ppm", "wb"); if (df) { fprintf(df, "P6\n240 240\n255\n"); for (int y = 0; y < 240; ++y) for (int x = 0; x < 240; ++x) { uint16_t p = screen[y][x]; fputc(((p >> 11) & 31) * 255 / 31, df); fputc(((p >> 5) & 63) * 255 / 63, df); fputc((p & 31) * 255 / 31, df); } fclose(df); }
+        ctl.keys = 0; tick(40); GHASH(h1); CHECK(h1 == he, "ARP graph is empty again after the keys are released");
+        { const uint8_t *pg = ms1_app_program(); for (int i = 0; i < 40; ++i) { ctl.encoders[2] = -20; tick(3); }
+          CHECK(((pg[30] << 8) | pg[31]) == 20, "ARP tempo stops at 20 (%d)", (pg[30] << 8) | pg[31]);
+          ctl.encoders[2] = 1; tick(3); CHECK(((pg[30] << 8) | pg[31]) > 20, "ARP tempo steps up from 20 (%d)", (pg[30] << 8) | pg[31]); }
+        ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(40);
+    }
+    /* SEL: click = program pages (program mode, voice 1 / 2, voice 2 / 2), hold = timbre 1 / 2; the SEL button lights on those pages; a group button returns to the page last used in its group */
+    {
+        void kp(int b) { ctl.buttons = 1u << b; tick(3); ctl.buttons = 0; tick(3); }
+        int timbre_now(void) { groove_pages_forget(); kp(8); uint8_t b[254]; memcpy(b, ms1_app_program(), 254); ctl.encoders[2] = 1; tick(3);
+            int idx = -1; for (int i = 38; i < 254; ++i) if (ms1_app_program()[i] != b[i]) { idx = i; ms1_app_edit(i, b[i]); break; }
+            return idx < 0 ? -1 : (idx - 38) / 108; }
+        const int t0 = timbre_now(); CHECK(t0 == 0 || t0 == 1, "timbre found (%d)", t0);
+        kp(8); tick(20); CHECK(lvl[3] == 1, "SEL is dim on HOME (%d)", lvl[3]);
+        unsigned h[4]; groove_pages_forget(); kp(8);
+        for (int i = 0; i < 4; ++i) { ctl.buttons = 1u << 3; tick(3); ctl.buttons = 0; tick(40); GHASH(h[i]); CHECK(lvl[3] == 8, "SEL is lit on program page %d (%d)", i, lvl[3]); }
+        CHECK(h[0] != h[1] && h[1] != h[2] && h[0] != h[2], "three different program pages");
+        CHECK(h[3] == h[0], "the fourth click is back at program mode");
+        CHECK(timbre_now() == t0, "a click does not change the timbre");
+        ctl.buttons = 1u << 3; tick(3); ctl.buttons = 0; tick(40); unsigned hp; GHASH(hp);
+        ctl.encoders[1] = 1; tick(3); ctl.encoders[1] = 0; tick(40); GHASH(h[0]); CHECK(h[0] != hp && lvl[3] == 8, "ALGORITHM steps to the next program page");
+        ctl.encoders[1] = -1; tick(3); ctl.encoders[1] = 0; tick(40); ctl.encoders[1] = -1; tick(3); ctl.encoders[1] = 0; tick(40); GHASH(h[1]); CHECK(h[1] != hp && h[1] != h[0] && lvl[3] == 8, "and backwards, wrapping to the third page");
+        kp(8); ctl.buttons = 1u << 3; tick(300); CHECK(lvl[3] == 8, "SEL held: lit"); ctl.buttons = 0; tick(40);
+        { int orange = 0; for (int y = 222; y < 240; ++y) for (int x = 0; x < 28; ++x) orange += screen[y][x] == 0xFD20; kp(8); tick(40);
+          CHECK(orange > 0, "the timbre label is orange after SEL switched it (%d pixels)", orange);
+          int still = 0; tick(2200); for (int y = 222; y < 240; ++y) for (int x = 0; x < 28; ++x) still += screen[y][x] == 0xFD20; CHECK(still == 0, "and normal again after 2 s (%d pixels)", still); }
+        CHECK(timbre_now() == 1 - t0, "holding SEL switches the timbre"); kp(8);
+        ctl.buttons = 1u << 3; tick(300); ctl.buttons = 0; tick(40); CHECK(timbre_now() == t0, "and holding again switches back");
+        /* the group button returns to the page last used */
+        int edited_byte(void) { uint8_t b[254]; memcpy(b, ms1_app_program(), 254); int idx = -1;
+            for (int s = 1; s >= -1 && idx < 0; s -= 2) { ctl.encoders[2] = s; tick(3); for (int i = 0; i < 254; ++i) if (ms1_app_program()[i] != b[i]) { idx = i; ms1_app_edit(i, b[i]); break; } }
+            return idx; }
+        groove_pages_forget(); kp(8); kp(2); ctl.encoders[1] = 1; tick(3); ctl.encoders[1] = 0; tick(10);   /* FX, ALGORITHM: MOD FX */
+        kp(6); kp(2);                                                                                      /* EDIT, then FX again */
+        { const int idx = edited_byte(); CHECK(idx == 25, "FX returns to MOD FX after another group (byte %d)", idx); }
+        kp(2); { const int idx = edited_byte(); CHECK(idx == 26, "FX pressed again steps on inside the group (byte %d)", idx); }
+        kp(8);
     }
     /* name editor: OCT- clears the whole name, OCT+ from the cursor to the end, KNOB 3 jumps to the last / first character */
     {
@@ -309,7 +445,7 @@ int main(int argc, char **argv) {
         { ctl.buttons = 1u << 9; tick(3); ctl.buttons = 0; tick(3); const int e = flash_erases; tick(400); ms1_app_edit(20 + 38, 99); ctl.buttons = 1u << 9; tick(3); ctl.buttons = 0; tick(3);
           ctl.buttons = 1u << 9; tick(3); ctl.buttons = 0; tick(300); CHECK(flash_erases > e, "SAVE twice on another page still stores the program"); }
         /* back to automatic */
-        ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(3); ctl.buttons = 1u << 7; tick(3); ctl.buttons = 0; tick(3); ctl.buttons = 1u << 7; tick(3); ctl.buttons = 0; tick(3);
+        groove_pages_forget(); ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(3); ctl.buttons = 1u << 7; tick(3); ctl.buttons = 0; tick(3); ctl.buttons = 1u << 7; tick(3); ctl.buttons = 0; tick(3);
         ctl.encoders[2] = 1; tick(1); tick(300);
         CHECK(ms1_app_globals()->patAuto == 1, "KNOB 1 right switches auto-save back on");
         pt = ms1_app_pat(); pt->note[3] = 64; { const int w = flash_writes; tick(1500); CHECK(flash_writes == w + 1, "automatic again: the change is written"); }
@@ -517,7 +653,7 @@ int main(int argc, char **argv) {
         ctl.encoders[0] = 1; tick(2); CHECK(1, "SELECT on the song page changes the slot, not the program (program %d)", ms1_app_slot());
         CHECK(ms1_app_slot() == pslot, "the program is unchanged after all of it");
         /* GLO system page: song mode Loop / Once */
-        press(7); press(7); ctl.encoders[3] = -1; tick(2); CHECK(!ms1_app_globals()->songLoop, "GLO system page, KNOB 2: song mode Once");
+        groove_pages_forget(); press(7); press(7); ctl.encoders[3] = -1; tick(2); CHECK(!ms1_app_globals()->songLoop, "GLO system page, KNOB 2: song mode Once");
         ctl.encoders[3] = 1; tick(2); CHECK(ms1_app_globals()->songLoop, "and Loop"); press(8);
         /* everything is stored: a restart brings back the song, the slots and the slot being edited */
         press(13); ctl.encoders[0] = 1; tick(2); const unsigned cur = ms1_app_pat_slot();
@@ -724,8 +860,8 @@ int main(int argc, char **argv) {
         ctl.buttons = 1u << 10; tick(3); ctl.buttons = 0; tick(60); CHECK(lvl[10] == 1, "ARP off: dim (%d)", lvl[10]);
         ctl.buttons = 1u << 11; tick(3); ctl.buttons = 0; tick(60); CHECK(lvl[11] == 8, "SEQ on: full (%d)", lvl[11]);
         ctl.buttons = 1u << 11; tick(3); ctl.buttons = 0; tick(60); CHECK(lvl[11] == 1, "SEQ off: dim (%d)", lvl[11]);
-        ctl.buttons = 1u << 12; tick(3); ctl.buttons = 0; tick(60); CHECK(lvl[12] == 8, "pattern running: PLAY/STOP full (%d)", lvl[12]);
-        ctl.buttons = 1u << 12; tick(3); ctl.buttons = 0; tick(60); CHECK(lvl[12] == 1, "pattern stopped: PLAY/STOP dim (%d)", lvl[12]);
+        ctl.buttons = 1u << 12; tick(3); ctl.buttons = 0; tick(60); CHECK(lvl[12] == 0 && play_green == 8, "pattern running: PLAY/STOP red off, green full (%d, %d)", lvl[12], play_green);
+        ctl.buttons = 1u << 12; tick(3); ctl.buttons = 0; tick(60); CHECK(lvl[12] == 1 && play_green == 0, "pattern stopped: PLAY/STOP red dim, green off (%d, %d)", lvl[12], play_green);
         ctl.buttons = 1u << 1; tick(3); ctl.buttons = 0; tick(60); CHECK(lvl[1] == 4 && lvl[0] == 1, "one octave up: OCT+ half (%d %d)", lvl[1], lvl[0]);
         ctl.buttons = 1u << 1; tick(3); ctl.buttons = 0; tick(60); CHECK(lvl[1] == 8 && lvl[0] == 1, "two octaves up: OCT+ full (%d %d)", lvl[1], lvl[0]);
         ctl.buttons = 1u << 0; tick(3); ctl.buttons = 0; tick(60); ctl.buttons = 1u << 0; tick(3); ctl.buttons = 0; tick(60); CHECK(lvl[1] == 1 && lvl[0] == 1, "octave back at centre: both dim (%d %d)", lvl[1], lvl[0]);

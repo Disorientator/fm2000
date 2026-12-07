@@ -20,6 +20,9 @@ static void key(unsigned n, unsigned v) {
 }
 static struct ms1_pat pat, sng; static uint8_t pat_slot, pat_saved[MS1_PAT_BYTES], pat_mod; static uint32_t pat_chk;   /* pat: the pattern being edited (slot pat_slot); it plays itself in pattern mode.  sng: the song player, which plays copies of the slots.  pat_saved: what is stored (or queued to be) for pat_slot; pat_mod: pat differs from it */
 static struct ms1_song song, song_saved; static uint8_t song_mod, sp_pos, sp_rep;   /* the song, as stored; position (entry, pass of its repeats) */
+static uint32_t kheld[4];   /* keys held from the panel or MIDI (not the pattern player), one bit per note: the ARP 1/2 graph shows them even when the arpeggiator is off */
+static void key_in(unsigned n, unsigned v) { if (n < 128) { if (v) kheld[n >> 5] |= 1u << (n & 31); else kheld[n >> 5] &= ~(1u << (n & 31)); } key(n, v); }
+static void kheld_clear(void) { kheld[0] = kheld[1] = kheld[2] = kheld[3] = 0; }
 static void pat_note(unsigned n, unsigned v) { key(n, v); }   /* the patterns play through the key path (arpeggiator, split / layer) like the panel keys */
 struct ms1_pat *ms1_app_pat(void) { return &pat; }
 const struct ms1_pat *ms1_app_player(void) { return &sng; }
@@ -129,7 +132,7 @@ void ms1_app_select(unsigned s) {
     if (s >= MS1_SLOTS) return;
     if (ms1_store_read(s, p) != 0) { init_program(p); notice("EMPTY SLOT - INIT", now); }
     slot_now = (int)s; modified = 0;
-    ms1_arp_reset(&synth, &arp); ms1_all_notes_off(&synth);
+    kheld_clear(); ms1_arp_reset(&synth, &arp); ms1_all_notes_off(&synth);
     stage(p, now);
 }
 int ms1_app_save(void) {
@@ -154,7 +157,7 @@ int ms1_app_delete(unsigned slot) {
 void ms1_app_init_edit(void) {
     uint8_t p[MS1_PROG_BYTES];
     init_program(p);
-    ms1_arp_reset(&synth, &arp); ms1_all_notes_off(&synth);
+    kheld_clear(); ms1_arp_reset(&synth, &arp); ms1_all_notes_off(&synth);
     stage(p, fm1_millis()); modified = 1; notice("INIT PROGRAM", fm1_millis());
 }
 int ms1_app_slot(void) { return slot_now; }
@@ -172,8 +175,12 @@ const struct ms1_globals *ms1_app_globals(void) { return &glob; }
 void ms1_app_set_globals(const struct ms1_globals *g) { glob = *g; apply_globals(); ms1_globals_save(&glob); }
 unsigned ms1_app_modified(void) { return modified; }
 void ms1_app_edit(unsigned off, uint8_t v) { if (off < MS1_PROG_BYTES) { ms1_edit_byte(&synth, off, v); modified = 1; } }
-void ms1_app_note(unsigned n, unsigned v) { key(n, v); }
-void ms1_app_all_off(void) { ms1_pat_forget(&pat); ms1_pat_forget(&sng); ms1_arp_reset(&synth, &arp); ms1_all_notes_off(&synth); }   /* the pattern (if running) simply plays on with its next step */
+void ms1_app_note(unsigned n, unsigned v) { key_in(n, v); }
+unsigned ms1_app_arp_held(void) {   /* keys the ARP 1/2 graph draws: the arpeggiator's (latched ones included) when it is on, the keys held now when it is off */
+    if (ms1_arp_enabled(&synth)) return arp.nHeld;
+    unsigned n = 0; for (unsigned i = 0; i < 4; ++i) { uint32_t w = kheld[i]; while (w) { w &= w - 1; ++n; } }
+    return n; }
+void ms1_app_all_off(void) { kheld_clear(); ms1_pat_forget(&pat); ms1_pat_forget(&sng); ms1_arp_reset(&synth, &arp); ms1_all_notes_off(&synth); }   /* the pattern (if running) simply plays on with its next step */
 void ms1_app_pat_stop(void) { ms1_pat_stop(&pat, pat_note); ms1_pat_stop(&sng, pat_note); }
 
 /* ---- MIDI input (routing task -> control task ring) ------------------------------------ */
@@ -211,9 +218,9 @@ static void drain_midi(void) {
         barrier();
         ring_r = ring_r + 1U;
         unsigned st = e & 0xF0U, a = (e >> 8) & 127U, b = (e >> 16) & 127U;
-        if (st == 0x90 && b) key(a, b);
-        else if (st == 0x80 || st == 0x90) key(a, 0);
-        else if (st == 0xB0 && (a == 123 || a == 120)) { ms1_arp_reset(&synth, &arp); ms1_all_notes_off(&synth); }
+        if (st == 0x90 && b) key_in(a, b);
+        else if (st == 0x80 || st == 0x90) key_in(a, 0);
+        else if (st == 0xB0 && (a == 123 || a == 120)) { kheld_clear(); ms1_arp_reset(&synth, &arp); ms1_all_notes_off(&synth); }
         else if (st == 0xB0) ms1_control_change(&synth, (uint8_t)a, (uint8_t)b);
         else if (st == 0xE0) ms1_pitch_bend(&synth, (b << 7) | a);
         else if (st == 0xD0) ms1_pressure(&synth, (uint8_t)a);

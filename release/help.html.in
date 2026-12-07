@@ -51,8 +51,8 @@ footer{margin-top:36px;padding-top:18px;border-top:1px solid var(--line);color:v
 <h2 id="screen">The display</h2>
 <div class="card"><ul>
 <li><b>Top:</b> the program slot (for example A01) and mode (Single, Split or Layer), then the program name. A red <b>OVR</b> in the top-right corner appears if the processor was overloaded.</li>
-<li><b>Middle:</b> the four parameters of the current page. Most pages show four bars with values, which the four knobs control in order, left to right. Some pages show a live graph (filter response, envelope, LFO shape, EQ curve) with the four values around it.</li>
-<li><b>Bottom bar:</b> the current timbre (T1 or T2), the voice mode (Mono, Poly or Unison), <b>ARP</b>, <b>SEQ</b> and <b>PAT</b> (ARP and SEQ light up when switched on; PAT is green while the pattern plays and red while record mode is on), the octave shift, and the name of the current page in the middle of the line above.</li>
+<li><b>Middle:</b> the four parameters of the current page. Most pages show four bars with values, which the four knobs control in order, left to right. Most pages show a live graph above the four values: the oscillator waves, the mixer levels and glide, the filter response, the amp, the envelopes, the LFO shape, the delay echoes, the mod FX sweep and the EQ curve, and on the first arpeggiator page the arpeggiator pattern for the keys you hold. The rest (key / velocity, the second arpeggiator page and the global and program pages) show the four bars.</li>
+<li><b>Bottom bar:</b> the current timbre (T1 or T2; the label shows in orange for two seconds after SEL switches it), the voice mode (Mono, Poly or Unison), <b>ARP</b>, <b>SEQ</b> and <b>PAT</b> (ARP and SEQ light up when switched on; PAT is green while the pattern plays and red while record mode is on), the octave shift, and the name of the current page in the middle of the line above.</li>
 <li>A short message (for example PRESS SAVE AGAIN) appears briefly when something needs your attention.</li>
 </ul></div>
 
@@ -64,7 +64,7 @@ footer{margin-top:36px;padding-top:18px;border-top:1px solid var(--line);color:v
 <tr><td>ALGORITHM knob</td><td>Next / previous page within the current group</td><td>&ndash;</td></tr>
 <tr><td>KNOB 1&ndash;4</td><td>Change the four values on the page. Quick turns speed up: the faster you turn, the bigger the steps.</td><td>&ndash;</td></tr>
 <tr><td>EDIT</td><td>Step through the sound pages: Oscillator 1, Oscillator 2, Mixer/Porta, Filter, Key/Velocity, Amp</td><td>Virtual patches 1&ndash;4</td></tr>
-<tr><td>SEL</td><td>Switch between timbre 1 and timbre 2</td><td>Program mode, then voice pages</td></tr>
+<tr><td>SEL</td><td>Program mode, then voice pages 1 and 2 (click again to step on)</td><td>Switch between timbre 1 and timbre 2</td></tr>
 <tr><td>ENV</td><td>Filter envelope, then amp envelope</td><td>&ndash;</td></tr>
 <tr><td>LFO</td><td>LFO 1, then LFO 2</td><td>&ndash;</td></tr>
 <tr><td>FX</td><td>Delay, then mod FX, then EQ</td><td>&ndash;</td></tr>
@@ -77,28 +77,28 @@ footer{margin-top:36px;padding-top:18px;border-top:1px solid var(--line);color:v
 <tr><td>PLAY/STOP</td><td>Starts or stops the pattern</td><td>All notes off</td></tr>
 <tr><td>REC</td><td>Pattern page; pressed again on the Pattern or Song page, it switches to the other one</td><td>Record mode on or off (Pattern page)</td></tr>
 </table></div>
-<p class="sub">Holding a button for its second, third or fourth page works the same way: each further hold moves on to the next page in that group. The ALGORITHM knob stays inside the group you are in. For example, in the EDIT group it cycles through the six sound pages, and in the FX group through delay, mod FX and EQ.</p>
+<p class="sub">Holding a button for its second, third or fourth page works the same way: each further hold moves on to the next page in that group. The ALGORITHM knob stays inside the group you are in. When you come back to a group from another one, its button returns to the page you were last on in that group, not to its first page. For example, in the EDIT group it cycles through the six sound pages, and in the FX group through delay, mod FX and EQ.</p>
 
 <h2 id="pages">Parameter pages</h2>
 <div class="card tablewrap"><table>
 <tr><th>Page</th><th>The four knobs (left to right)</th></tr>
-<tr><td>Oscillator 1</td><td>Wave, Ctrl 1, Ctrl 2, DWGS (wave number)</td></tr>
-<tr><td>Oscillator 2</td><td>Wave, Mod, Semitone, Tune</td></tr>
-<tr><td>Mixer / Porta</td><td>Osc 1, Osc 2, Noise, Porta</td></tr>
+<tr><td>Oscillator 1</td><td>Wave, Ctrl 1, Ctrl 2, DWGS (wave number); live graph of the wave (two cycles; the DWGS wave is an approximation)</td></tr>
+<tr><td>Oscillator 2</td><td>Wave, Mod (Off, Ring, Sync, Ring + Sync), Semitone, Tune; live graph of oscillator 2 at its pitch against two cycles of oscillator 1, with sync and ring drawn</td></tr>
+<tr><td>Mixer / Porta</td><td>Osc 1, Osc 2, Noise, Porta; live graph of the three levels and the glide</td></tr>
 <tr><td>Filter</td><td>Cutoff, Res, EG Int, Type (24 dB LPF, 12 dB LPF, BPF, HPF); live response graph</td></tr>
 <tr><td>Key / Velocity</td><td>Filter key tracking, filter velocity, amp key tracking, amp velocity</td></tr>
-<tr><td>Amp</td><td>Level, Pan, Gate, Distort</td></tr>
+<tr><td>Amp</td><td>Level, Pan, Gate, Distort; live graph of the level, the flattened peaks with Distort on, and the pan position</td></tr>
 <tr><td>Filter EG / Amp EG</td><td>Attack, Decay, Sustain, Release; live envelope graph</td></tr>
 <tr><td>LFO 1 / LFO 2</td><td>Wave, Key Sync, BPM (tempo sync on or off), Freq (or the note value when synced)</td></tr>
-<tr><td>Delay</td><td>Type, Sync, Time, Depth</td></tr>
-<tr><td>Mod FX</td><td>Type (Chorus/Flanger, Ensemble, Phaser), Speed, Depth</td></tr>
+<tr><td>Delay</td><td>Type (Stereo, Cross, L/R), Sync, Time, Depth; live graph of the echoes</td></tr>
+<tr><td>Mod FX</td><td>Type (Chorus/Flanger, Ensemble, Phaser), Speed, Depth; live graph of the delay sweep (the phaser: its notches, with a strip showing the sweep rate)</td></tr>
 <tr><td>EQ</td><td>Hi Freq, Hi Gain, Lo Freq, Lo Gain; live curve</td></tr>
-<tr><td>Arpeggiator 1 / 2</td><td>Tempo, Type, Range, Gate / Resolution, Swing, Latch, Target</td></tr>
+<tr><td>Arpeggiator 1 / 2</td><td>Tempo (20 to 300), Type, Range, Gate / Resolution, Swing, Latch, Target; the first page draws the first eight steps for the keys you hold (nothing when no key is held)</td></tr>
 <tr><td>Sequencer 1 / 2</td><td>Resolution, Last Step, Type, Key Sync / Loop, Lane 1, Lane 2, Lane 3 (the knob each lane moves)</td></tr>
 <tr><td>Pattern (REC)</td><td>Note (of the selected step), Length (of that note, in steps), Steps (pattern length), Tempo; ALGORITHM nudges the note on the cursor earlier or later; SELECT picks the pattern slot (P1 to P32)</td></tr>
 <tr><td>Song (REC, second click)</td><td>Slot (of the entry under the cursor), Repeat, Length (entries in the song), Play (Song or Pattern)</td></tr>
-<tr><td>Program mode (hold SEL)</td><td>Mode (Single, Split, Layer), Voices (how the four voices are shared between the timbres: 1+3, 2+2, 3+1), Split At (the split key, shown as a note name)</td></tr>
-<tr><td>Voice 1 / 2 (hold SEL again)</td><td>Assign (Mono, Poly, Unison), Trigger, Priority, Unison Detune / Tune, Bend, Transpose, Vibrato</td></tr>
+<tr><td>Program mode (SEL)</td><td>Mode (Single, Split, Layer), Voices (how the four voices are shared between the timbres: 1+3, 2+2, 3+1), Split At (the split key, shown as a note name)</td></tr>
+<tr><td>Voice 1 / 2 (SEL again)</td><td>Assign (Mono, Poly, Unison), Trigger, Priority, Unison Detune / Tune, Bend, Transpose, Vibrato</td></tr>
 <tr><td>Virtual patches (hold EDIT)</td><td>Source, Dest, Intensity for patches 1 to 4</td></tr>
 <tr><td>Global (GLO)</td><td>MIDI channel, Tune, Transpose, Clock (Internal, External or Auto)</td></tr>
 <tr><td>Patch overview (hold GLO)</td><td>Two read-only pages that show the whole patch at a glance. The first is the audio path: oscillators, noise, mixer, filter, amp, mod FX, delay and EQ with their main values. The second is the modulation: LFO 1 and 2, the filter and amp envelopes and the four virtual patches. The ALGORITHM knob switches between them. The block you edited last has an orange frame; blocks that are off (noise at 0, a flat EQ, a virtual patch with no intensity) are greyed. The knobs change nothing on these pages.</td></tr>
@@ -151,7 +151,7 @@ footer{margin-top:36px;padding-top:18px;border-top:1px solid var(--line);color:v
 
 <h2 id="tips">Notes</h2>
 <div class="note">Vocoder programs from the MS2000/microKORG are not supported. DWGS waves are approximations generated by the firmware; they do not come from Korg's ROM and do not sound identical to the original.</div>
-<div class="note"><b>Button lights:</b> idle buttons glow dim. The button of the page you are on, a button you are holding, ARP and SEQ when they are on, and PLAY/STOP while the pattern plays are at full brightness. REC blinks while record mode is on. OCT- and OCT+ are half bright when the keys are one octave away from the centre and full when they are two octaves away.</div>
+<div class="note"><b>Button lights:</b> idle buttons glow dim. The button of the page you are on, a button you are holding, and ARP and SEQ when they are on are at full brightness. PLAY/STOP turns from dim red to green while a pattern or the song plays. REC blinks while record mode is on. OCT- and OCT+ are half bright when the keys are one octave away from the centre and full when they are two octaves away.</div>
 <div class="note">Hold times are about half a second. If a page opens when you only wanted to switch something on or off, release the button a little sooner.</div>
 <footer>/*MS1_NAME*/ is an unofficial community firmware, not affiliated with M-VAVE or Korg. Installing is at your own risk. M-VAVE&rsquo;s own updater can always take the unit back to the original firmware.</footer>
 </main>

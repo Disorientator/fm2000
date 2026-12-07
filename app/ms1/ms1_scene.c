@@ -129,7 +129,7 @@ MS1_SZ void scene_top(struct gfx *g, const struct view *v) {   /* slot, mode, na
   gfx_text(g, &gfont_large, 3, 0, b, C_TXT, GA_LEFT); gfx_text(g, &gfont_large, 3, 22, v->name, C_TXT, GA_LEFT); if (v->ovr) gfx_text(g, &gfont_large, 237, 0, "OVR", C_RED, GA_RIGHT);   /* overrun warning, same size as the slot / mode line */
 }
 MS1_SZ void scene_bottom(struct gfx *g, const struct view *v) {   /* timbre, voice mode, ARP, SEQ, OVR */
-  gfx_text(g, &gfont_small, 3, 224, v->timbre, C_TXT, GA_LEFT); gfx_text(g, &gfont_small, 28, 224, v->voice, C_TXT, GA_LEFT);
+  gfx_text(g, &gfont_small, 3, 224, v->timbre, v->tflash ? RGB(255, 165, 0) : C_TXT, GA_LEFT); gfx_text(g, &gfont_small, 28, 224, v->voice, C_TXT, GA_LEFT);
   gfx_text(g, &gfont_small, 79, 224, "ARP", v->arp_on ? C_GREEN : C_DIM, GA_LEFT); gfx_text(g, &gfont_small, 110, 224, "SEQ", v->seq_on ? C_GREEN : C_DIM, GA_LEFT); gfx_text(g, &gfont_small, 141, 224, "PAT", v->pat_on == 2 ? C_RED : v->pat_on ? C_GREEN : C_DIM, GA_LEFT);   /* the three centred under the page name (SEQ at x = 120) */
   gfx_text(g, &gfont_small, 237, 224, v->oct, C_TXT, GA_RIGHT);
 }
@@ -143,6 +143,113 @@ MS1_SZ void scene_bars4(struct gfx *g, const struct view *v) {   /* the four par
     if (k->bipolar) { const int mid = bx + bw / 2, e = bx + 2 + (int)(k->v * (float)iw); if (e > mid) gfx_rect(g, mid, by + 2, e - mid, 3, C_NUM); else if (e < mid) gfx_rect(g, e, by + 2, mid - e, 3, C_NUM); gfx_rect(g, mid, by + 1, 1, 5, C_NUM); }
     else gfx_rect(g, bx + 2, by + 2, (int)(k->v * (float)iw), 3, C_NUM);
   }
+}
+MS1_SZ static void plot_delay(struct gfx *g, const struct view *v) {   /* gp = type (0 stereo, 1 cross, 2 L/R), sync, time 0..127, depth 0..127: the echoes, spaced by the time and falling by the depth */
+  const int cy = GY + GH / 2, dt = 22 + 52 * v->gp[2] / 127, fb = 64 + 166 * v->gp[3] / 127, hm = GH * 42 / 100; int a = 256, i = 0;
+  const uint16_t dim = RGB(0, 110, 120);
+  gfx_rect(g, GX + 4, cy, GW - 8, 1, RGB(110, 110, 110));
+  for (int x = GX + 14; x < GX + GW - 6; x += dt, ++i) {
+    const int h = a * hm / 256, up = v->gp[0] != 1 || (i & 1) == 0, c = i ? C_NUM : C_TXT;
+    if (up) gfx_rect(g, x - 2, cy - h, 5, h, c); else gfx_rect(g, x - 2, cy + 1, 5, h, c);
+    if (i && v->gp[0] == 0) gfx_rect(g, x - 2, cy + 1, 5, h * 2 / 3, dim);   /* stereo: the other channel, softer */
+    if (i && v->gp[0] == 2) gfx_rect(g, x - 2, cy + 1, 5, h, c);             /* L/R: left up, right down */
+    a = a * fb >> 8; }
+}
+MS1_SZ static void plot_mixer(struct gfx *g, const struct view *v) {   /* gp = osc 1, osc 2, noise level 0..127, porta time 0..127: three level bars and the glide to the next note */
+  static const int bx[3] = { 22, 62, 102 }; const int bw = 28, base = GY + GH - 4, top = GY + 8;
+  for (int i = 0; i < 3; i++) { const int h = (base - top) * v->gp[i] / 127; gfx_rect(g, bx[i], base - h, bw, h, i == 2 ? RGB(0, 110, 120) : C_NUM); gfx_frame(g, bx[i] - 1, top - 1, bw + 2, base - top + 2, RGB(70, 70, 70)); }
+  gfx_rect(g, GX + 144, GY + 4, 1, GH - 8, RGB(70, 70, 70));
+  const float t = 0.04f + 0.5f * (float)v->gp[3] * (1.f / 127.f), x0 = (float)(GX + 154), x1 = (float)(GX + GW - 6), lo = (float)(GY + GH - 16), hi = (float)(GY + 16);
+  float px = x0, py = lo;
+  for (int x = (int)x0 + 1; x <= (int)x1; x++) { const float u = ((float)x - x0) * (1.f / (x1 - x0)), y = u < 0.2f ? lo : lo + (hi - lo) * (1.f - ms1_expf(-(u - 0.2f) / t)); gfx_line(g, px, py, (float)x, y, 2.0f, C_NUM); px = (float)x; py = y; }
+}
+void ms1_dwgs_preview(int n, int16_t tab16[256]);
+static int16_t dw_tab[256]; static int dw_n = -1;
+MS1_SZ static void plot_osc1(struct gfx *g, const struct view *v) {   /* gp = wave 0..6, ctrl 1, ctrl 2, dwgs 0..63: two cycles of the wave */
+  const int w = v->gp[0], c1 = v->gp[1]; const float cy = (float)GY + (float)GH * 0.5f, amp = (float)GH * 0.40f;
+  if (w == 5 && dw_n != v->gp[3]) { ms1_dwgs_preview(v->gp[3], dw_tab); dw_n = v->gp[3]; }
+  const float wd = (float)c1 * (1.f / 254.f), pw = 0.5f - (float)c1 * (0.45f / 127.f), pk = 2.f * (pw > 0.5f ? pw : 1.f - pw) < 0.05f ? 1.f : 1.f / (2.f * (pw > 0.5f ? pw : 1.f - pw));
+  const float sh = ms1_powf(2.f, ((float)c1 - 64.f) * (1.f / 64.f));
+  float px = 0.f, py = 0.f; unsigned hs = 12345U;
+  for (int x = GX + 3; x <= GX + GW - 3; x++) {
+    const float u = (float)(x - GX - 3) * (2.f / (float)(GW - 6)); const float ph = u - (float)(int)u; float o;
+    switch (w) {
+      case 0: { float q = ph - wd; if (q < 0.f) q += 1.f; o = 0.5f * ((2.f * ph - 1.f) + (2.f * q - 1.f)); } break;   /* two saws, the second delayed by the control */
+      case 1: o = ((ph < pw ? 1.f : -1.f) - (2.f * pw - 1.f)) * pk; break;                                          /* AC-coupled pulse */
+      case 2: o = 4.f * ms1_absf(ph - 0.5f) - 1.f; break;
+      case 3: o = ms1_sinf(6.2831853f * ph); break;
+      case 4: o = 0.9f * (ms1_sinf(6.2831853f * ph * 2.7f * sh) + 0.8f * ms1_sinf(6.2831853f * ph * 5.7f * sh)) * ms1_expf(-5.f * ph) * 1.5f; break;   /* two resonances ringing after each pulse: an outline, not the exact shape */
+      case 5: { const float f = ph * 256.f; const int i0 = (int)f; const float fa = f - (float)i0; o = ((float)dw_tab[i0 & 255] * (1.f - fa) + (float)dw_tab[(i0 + 1) & 255] * fa) * (1.f / 32768.f); } break;
+      default: hs = hs * 1664525U + 1013904223U; o = (float)(int)(hs >> 24) * (1.f / 128.f) - 1.f; break; }
+    const float y = cy - amp * o;
+    if (x > GX + 3) { if ((w == 0 || w == 1) && ms1_absf(y - py) > 6.f) gfx_line(g, (float)x, py, (float)x, y, 2.0f, C_NUM); else gfx_line(g, px, py, (float)x, y, 2.0f, C_NUM); }
+    px = (float)x; py = y; }
+}
+float ms1_osc2_tune_preview(int t);
+MS1_SZ static float o2_wave(int w, float p) { return w == 0 ? 2.f * p - 1.f : (w == 1 ? (p < 0.5f ? 1.f : -1.f) : 4.f * ms1_absf(p - 0.5f) - 1.f); }
+MS1_SZ static void plot_osc2(struct gfx *g, const struct view *v) {   /* gp = wave, mod (1 ring, 2 sync, 3 both), semitone, tune; ftype = the OSC 1 wave: two cycles of OSC 1 with OSC 2 at its pitch ratio */
+  const int ring = v->gp[1] & 1, sync = v->gp[1] & 2, w1 = v->ftype; const float cy = (float)GY + (float)GH * 0.5f, amp = (float)GH * 0.38f;
+  const float ratio = ms1_exp2f(((float)v->gp[2] + ms1_osc2_tune_preview(v->gp[3])) * (1.f / 12.f)), dim = 0.f; (void)dim;
+  for (int y = GY + 2; y < GY + GH - 2; y += 4) gfx_rect(g, GX + GW / 2, y, 1, 2, RGB(0, 110, 120));   /* where OSC 1 starts its second cycle */
+  if (ring) { float qx = 0.f, qy = 0.f; for (int x = GX + 3; x <= GX + GW - 3; x++) { const float u = (float)(x - GX - 3) * (2.f / (float)(GW - 6)), ph = u - (float)(int)u;
+      const float y = cy - amp * (w1 == 3 || w1 > 2 ? ms1_sinf(6.2831853f * ph) : o2_wave(w1 == 0 ? 0 : w1 == 1 ? 1 : 2, ph));
+      if (x > GX + 3) gfx_line(g, qx, qy, (float)x, y, 1.0f, RGB(0, 110, 120)); qx = (float)x; qy = y; } }
+  float px = 0.f, py = 0.f;
+  for (int x = GX + 3; x <= GX + GW - 3; x++) {
+    const float u = (float)(x - GX - 3) * (2.f / (float)(GW - 6)), ph1 = u - (float)(int)u; float p = (sync ? ph1 : u) * ratio; p -= (float)(int)p;
+    float o = o2_wave(v->gp[0], p); if (ring) o *= (w1 == 3 || w1 > 2) ? ms1_sinf(6.2831853f * ph1) : o2_wave(w1 == 0 ? 0 : w1 == 1 ? 1 : 2, ph1);
+    const float y = cy - amp * o;
+    if (x > GX + 3) { if (ms1_absf(y - py) > 6.f && v->gp[0] != 2 && !ring) gfx_line(g, (float)x, py, (float)x, y, 2.0f, C_NUM); else gfx_line(g, px, py, (float)x, y, 2.0f, C_NUM); }
+    px = (float)x; py = y; }
+}
+MS1_SZ static void plot_amp(struct gfx *g, const struct view *v) {   /* gp = level 0..127, pan -63..63, gate, distortion on/off: two cycles of a sine at the output level, flattened when the distortion is on, and the pan position underneath */
+  const float cy = (float)GY + (float)GH * 0.5f, amp = (float)GH * 0.46f * (0.15f + 0.85f * (float)v->gp[0] * (1.f / 127.f)); float px = 0.f, py = 0.f;
+  for (int x = GX + 3; x <= GX + GW - 3; x++) { float sn = ms1_sinf(6.2831853f * (float)(x - GX - 3) * (1.f / (float)(GW - 6)) * 2.f);
+    if (v->gp[3]) sn = ms1_clampf(sn * 3.f, -1.f, 1.f);   /* the drive pushes the peaks into the ceiling */
+    const float y = cy - amp * sn; if (x > GX + 3) gfx_line(g, px, py, (float)x, y, 2.0f, C_NUM); px = (float)x; py = y; }
+  gfx_rect(g, GX + 6, GY + GH - 6, GW - 12, 1, RGB(110, 110, 110));
+  { const int mx = GX + GW / 2 + v->gp[1] * (GW / 2 - 10) / 63; gfx_rect(g, mx - 1, GY + GH - 9, 3, 7, C_NUM); }
+}
+MS1_SZ static void plot_arp1(struct gfx *g, const struct view *v) {   /* gp = tempo, type (0 up, 1 down, 2 alt 1, 3 alt 2, 4 random, 5 trigger), range 0..3 (octaves - 1), gate 0..100; ftype = keys held (none: nothing is drawn): the first 8 steps, in the order of ms1_arp.c */
+  static const uint8_t rnd[8] = { 5, 1, 10, 2, 7, 0, 11, 4 };
+  if (v->ftype < 1) return;
+  const int nk = v->ftype > 16 ? 16 : v->ftype, n = 8, type = v->gp[1], m = nk * (v->gp[2] < 0 ? 1 : v->gp[2] > 3 ? 4 : v->gp[2] + 1), sw = (GW - 16) * 256 / n, gw = sw * (15 + 80 * v->gp[3] / 100) / 100 >> 8, base = GY + GH - 8, span = GH - 28;
+  for (int i = 0; i < n; i++) { int idx = i % m;
+    if (type == 1) idx = m - 1 - i % m;
+    else if (type == 2) { const int per = m > 1 ? 2 * m - 2 : 1, q = i % per; idx = q < m ? q : per - q; }
+    else if (type == 3) { const int per = 2 * m, q = i % per; idx = q < m ? q : per - 1 - q; }
+    else if (type == 4) idx = rnd[i] * m / 12;
+    const int x = GX + 8 + (i * sw >> 8), cnt = type == 5 ? (nk > 8 ? 8 : nk) : 1;
+    for (int j = 0; j < cnt; j++) { const int h = 6 + (type == 5 ? (cnt > 1 ? j * span / (cnt - 1) : span / 2) : (m > 1 ? idx * span / (m - 1) : span / 2));
+      gfx_rect(g, x, base - h, gw < 1 ? 1 : gw, 5, type == 5 ? RGB(0, 110, 120) : C_NUM);
+      if (type != 5) gfx_rect(g, x, base - h + 5, 1, h - 5, RGB(0, 110, 120)); } }
+  for (int i = 0; i <= n; i += 2) gfx_rect(g, GX + 8 + (i * sw >> 8), base + 3, 1, 4, RGB(110, 110, 110));
+}
+MS1_SZ static float tri1(float a) { a -= (float)(int)a; return 4.f * ms1_absf(a - 0.5f) - 1.f; }   /* triangle -1..1 (a >= 0) */
+#define MFX_N 113
+static int16_t mfx_y[2][MFX_N]; static int mfx_key = -1;   /* phaser response, both ends of the sweep: recomputed only when the settings change */
+MS1_SZ static void plot_modfx(struct gfx *g, const struct view *v) {   /* gp = type (0 chorus/flanger, 1 ensemble, 2 phaser), speed, depth 0..127: the delay sweeps (triangle, as in the effect), or the phaser's notches */
+  const float dep = 0.15f + 0.85f * (float)v->gp[2] * (1.f / 127.f); const uint16_t dim = RGB(0, 110, 120); const int type = v->gp[0] > 2 ? 2 : v->gp[0];
+  if (type == 2) {
+    const int key = v->gp[2] + 256;
+    if (mfx_key != key) { mfx_key = key;
+      const float c0 = 0.22f + 0.10f * (1.f - dep), sp = 0.10f + 0.28f * dep;
+      for (int pass = 0; pass < 2; pass++) for (int i = 0; i < MFX_N; i++) {
+        const float f = (float)i * (1.f / (MFX_N - 1)); float m = 0.f;
+        for (int n = 0; n < 3; n++) { const float nc = (c0 + (pass ? 0.f : sp)) * (1.f + (float)n * 1.35f) * 0.62f, d = (f - nc) * (1.f / 0.045f); m += ms1_exp2f_i(-1.4427f * d * d); }
+        mfx_y[pass][i] = (int16_t)(GY + 14 + (float)(GH - 44) * (0.9f * dep + 0.1f) * (m > 1.f ? 1.f : m)); } }
+    for (int pass = 0; pass < 2; pass++) for (int i = 1; i < MFX_N; i++) {
+      const float x0 = (float)(GX + 3) + (float)(i - 1) * (float)(GW - 6) * (1.f / (MFX_N - 1)), x1 = x0 + (float)(GW - 6) * (1.f / (MFX_N - 1));
+      gfx_line(g, x0, (float)mfx_y[pass][i - 1], x1, (float)mfx_y[pass][i], pass ? 1.2f : 2.0f, pass ? dim : C_NUM); }
+    { const float cy2 = (float)(GY + GH - 11), cyc2 = 1.f + 3.f * (float)v->gp[1] * (1.f / 127.f); float px = 0.f, py = 0.f;   /* the sweep rate: a triangle strip, more cycles when faster */
+      gfx_rect(g, GX + 4, GY + GH - 11, GW - 8, 1, RGB(70, 70, 70));
+      for (int x = GX + 3; x <= GX + GW - 3; x += 2) { const float y = cy2 - 6.f * tri1((float)(x - GX - 3) * (1.f / (GW - 6)) * cyc2); if (x > GX + 3) gfx_line(g, px, py, (float)x, y, 1.2f, dim); px = (float)x; py = y; } }
+    return; }
+  const int nv = type == 1 ? 3 : 2; const float amp = (float)GH * 0.40f * dep, cy = (float)GY + (float)GH * 0.5f, cyc = 1.f + 3.f * (float)v->gp[1] * (1.f / 127.f);
+  for (int k = nv - 1; k >= 0; k--) { const float off = type == 1 ? (float)k * (1.f / 3.f) : (float)k * 0.25f; float px = 0.f, py = 0.f;
+    for (int x = GX + 3; x <= GX + GW - 3; x += 2) { const float y = cy - amp * tri1((float)(x - GX - 3) * (1.f / (GW - 6)) * cyc + off);
+      if (x > GX + 3) gfx_line(g, px, py, (float)x, y, k ? 1.2f : 2.0f, k ? dim : C_NUM);
+      px = (float)x; py = y; } }
 }
 MS1_SZ static void scene_graph(struct gfx *g, const struct view *v) {
   gfx_clear(g, C_BG);
@@ -158,6 +265,13 @@ MS1_SZ static void scene_graph(struct gfx *g, const struct view *v) {
   } else if (v->graph == 2) plot_env(g, v);
   else if (v->graph == 3) plot_lfo(g, v);
   else if (v->graph == 4) plot_eq(g, v);
+  else if (v->graph == 5) plot_delay(g, v);
+  else if (v->graph == 6) plot_mixer(g, v);
+  else if (v->graph == 7) plot_osc1(g, v);
+  else if (v->graph == 8) plot_osc2(g, v);
+  else if (v->graph == 9) plot_modfx(g, v);
+  else if (v->graph == 10) plot_amp(g, v);
+  else if (v->graph == 11) plot_arp1(g, v);
   scene_bars4(g, v);
   scene_frame(g, v);
   scene_bottom(g, v);

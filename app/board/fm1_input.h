@@ -160,3 +160,7 @@ static void fm1_led_key(uint32_t key,int on)
 {
     fm1_led_pwm_key(key,on?8u:0u);
 }
+static void fm1_led_pwm_play_green(unsigned level)   /* FM-2000: PLAY/STOP has a second, green LED that is on no key: column 8, LED line 1 (the same place Felucca's board code found it) */
+{
+    fm1_ledpwm_set(fm1_led,8u,1u<<1,level>8?8u:level);
+}

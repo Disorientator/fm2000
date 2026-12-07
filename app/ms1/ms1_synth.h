@@ -123,6 +123,8 @@ struct ms1_synth {
 void ms1_init(struct ms1_synth *s, float sampleRate);        /* before audio starts */
 /* Control task.  Decode + precompute a program; the audio side swaps it in at the next
  * block.  Returns 0 queued, -1 unsupported (vocoder), -2 previous program still pending. */
+float ms1_osc2_tune_preview(int t);   /* display only: OSC 2 tune (-63..63) in semitones */
+void ms1_dwgs_preview(int n, int16_t tab16[MS1_DWGS_LEN]);   /* display only: the DWGS table of program n (0..63) */
 int ms1_stage_program(struct ms1_synth *s, const uint8_t p254[MS1_PROG_BYTES]);
 /* Control task: change one byte of the current program (offset 0..253 as in the MS2000 program
  * dump: timbre 1 starts at 38, timbre 2 at 146).  Sounding notes keep playing.  Returns 0, or -2 when

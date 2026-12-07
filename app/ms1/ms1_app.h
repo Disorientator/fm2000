@@ -27,6 +27,7 @@ void ms1_app_edit(unsigned offset, uint8_t value);
 unsigned ms1_app_modified(void);
 void ms1_app_note(unsigned note, unsigned velocity);   /* velocity 0 = release; panel keys */
 void ms1_app_all_off(void);
+unsigned ms1_app_arp_held(void);           /* keys the arpeggiator holds now */
 struct ms1_pat;   /* pattern player (ms1_pat.h): the panel edits it directly, both run in the control task */
 struct ms1_pat *ms1_app_pat(void);
 int ms1_app_pat_modified(void);            /* the pattern differs from the stored one */
