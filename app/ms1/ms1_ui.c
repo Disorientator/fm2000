@@ -66,7 +66,6 @@ MS1_SZ static int hbtn_step(struct hbtn *h, unsigned bit, uint32_t buttons, uint
 #define PAGE_PATH 31     /* hold GLO: the signal path, 31 = audio path, 32 = modulation (ALGORITHM switches) */
 #define NPAGES 34
 #define PAGE_HOME 33   /* HOME: the scope / the spectrum (HOME again or ALGORITHM switches the view) */
-static uint16_t fps_cnt, fps_home, polls_cnt, polls_home, bands_cnt, bands_home;   /* screen frames completed per second (the value from the last time HOME was shown is listed on the system page) */
 #define PAGE_NAME 20     /* hold SAVE: program name editor */
 #define PAGE_MANAGE 21   /* hold SAVE: store to / delete / init */
 #define PAGE_GLOBAL 18   /* GLO: MIDI channel, master tune, transpose */
@@ -295,8 +294,6 @@ MS1_SZ static void gfx_custom(struct view *v, const uint8_t *p, const uint8_t *t
         put_row(v, "Pattern save", ms1_app_globals()->patAuto ? "Auto" : "Manual", 0); put_row(v, "Song mode", ms1_app_globals()->songLoop ? "Loop" : "Once", 0); strcpy(v->hint, "KNOB 1: save   KNOB 2: song");
         o = b; o = num(o, (int)stat_peak_pct, 0, 0); *o++ = '%'; *o = 0; put_row(v, "Peak DSP load", b, stat_peak_pct > 90 ? COL_RED : 0);
         o = b; o = num(o, (int)stat_over_raw, 0, 0); *o = 0; put_row(v, "Overruns", b, stat_over_raw ? COL_RED : 0);
-        o = b; o = num(o, (int)fps_home, 0, 0); memcpy(o, " /s", 4); put_row(v, "HOME screen", b, 0);
-        o = b; o = num(o, (int)polls_home, 0, 0); *o++ = '/'; o = num(o, (int)bands_home, 0, 0); memcpy(o, " /s", 4); put_row(v, "Polls/bands", b, 0);   /* control passes and screen bands sent per second on HOME: tells whether drawing, the display link or the pass rate sets the frame rate */   /* frames per second the HOME screen reached the last time it was shown */
         put_row(v, "Firmware", MS1_SHOWN_VERSION, 0);   /* shown version; FM1_RELEASE_VERSION must stay "Vnn" for the SDK build and updater */
     } else if (page_i == PAGE_GLOBAL) {
         const struct ms1_globals *g = ms1_app_globals();
@@ -487,7 +484,7 @@ MS1_SZ static void paint(void) {
     struct gfx g = { band, FM1_SCREEN_WIDTH, (int)(r * CELL_H), CELL_H };
     if (splash_on) scene_splash(&g, splash_ms, MS1_SHOWN_VERSION); else scene_draw(&g, &next_v);
     if (fm1_screen_submit(0, r * CELL_H, FM1_SCREEN_WIDTH, CELL_H, band, FM1_SCREEN_WIDTH * CELL_H) != 0) return;   /* busy or error: retried */
-    dirty_rows &= (uint16_t)~(1U << r); paint_last = r; ++bands_cnt; if (!dirty_rows) ++fps_cnt;
+    dirty_rows &= (uint16_t)~(1U << r); paint_last = r;
 }
 MS1_SZ static void key_event(unsigned key, int down) {
     if (down) {
@@ -834,9 +831,7 @@ MS1_SZ void groove_screen_control(void) {
         last_stats = now; state_dirty = 1;
     }
     if (armed_until && (int32_t)(armed_until - now) <= 0) { armed_until = 0; state_dirty = 1; }
-    { static uint32_t fps_t; ms1_app_tap_enable(page_i == PAGE_HOME);
-      if ((uint32_t)(now - fps_t) >= 1000U) { if (page_i == PAGE_HOME) { fps_home = fps_cnt; polls_home = polls_cnt; bands_home = bands_cnt; } fps_cnt = 0; polls_cnt = 0; bands_cnt = 0; fps_t = now; }
-      ++polls_cnt;
+    { ms1_app_tap_enable(page_i == PAGE_HOME);
       if (page_i == PAGE_HOME) state_dirty = 1; }   /* HOME: the scope / spectrum are rebuilt every control pass (a frame is only started when the last one is complete, and only the bands that changed are sent) */
     if (tflash_on && (int32_t)(now - tflash_t - 2000U) >= 0) { tflash_on = 0; state_dirty = 1; }
     const char *shown_notice = ms1_app_notice(now);
