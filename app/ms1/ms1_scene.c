@@ -86,6 +86,7 @@ MS1_SZ static float env_y(const struct envp *e, float x) {
   if (x < e->xe) return e->sus + (e->base - e->sus) * (x - e->xd) / (e->xe - e->xd);
   return e->base;
 }
+MS1_SZ static void dash_v(struct gfx *g, int x) { for (int y = GY + 2; y < GY + GH - 2; y += 4) gfx_rect(g, x, y, 1, 2, RGB(0, 110, 120)); }   /* a dotted vertical marker */
 MS1_SZ static void plot_env(struct gfx *g, const struct view *v) {
   struct envp e; env_setup(v, &e);
   const int ya = g->y0, yb = g->y0 + g->h, base = GY + GH - 6;
@@ -93,8 +94,7 @@ MS1_SZ static void plot_env(struct gfx *g, const struct view *v) {
     int t = (int)env_y(&e, (float)x + 0.5f); if (t < ya) t = ya; if (t < base && t < yb) gfx_rect(g, x, t, 1, (yb < base ? yb : base) - t, RGB(0, 50, 56)); }
   float px = (float)GX + 6.f, py = (float)base;
   for (int x = GX + 6; x <= GX + GW - 4; x += 2) { const float y = env_y(&e, (float)x); if (x > GX + 6) gfx_line(g, px, py, (float)x, y, 2.0f, C_NUM); px = (float)x; py = y; }
-  { const uint16_t d = RGB(0, 110, 120);
-    for (int y = GY + 2; y < GY + GH - 2; y += 4) { gfx_rect(g, (int)e.xb, y, 1, 2, d); gfx_rect(g, (int)e.xc, y, 1, 2, d); gfx_rect(g, (int)e.xd, y, 1, 2, d); } }
+  dash_v(g, (int)e.xb); dash_v(g, (int)e.xc); dash_v(g, (int)e.xd);
 }
 MS1_SZ static float lfo_val(int wave, int lfo, float ph, int step) {   /* ph 0..1 within a cycle, -1..1 out */
   switch (wave) {
@@ -192,7 +192,7 @@ MS1_SZ static float o2_wave(int w, float p) { return w == 0 ? 2.f * p - 1.f : (w
 MS1_SZ static void plot_osc2(struct gfx *g, const struct view *v) {   /* gp = wave, mod (1 ring, 2 sync, 3 both), semitone, tune; ftype = the OSC 1 wave: two cycles of OSC 1 with OSC 2 at its pitch ratio */
   const int ring = v->gp[1] & 1, sync = v->gp[1] & 2, w1 = v->ftype; const float cy = (float)GY + (float)GH * 0.5f, amp = (float)GH * 0.38f;
   const float ratio = ms1_exp2f(((float)v->gp[2] + ms1_osc2_tune_preview(v->gp[3])) * (1.f / 12.f)), dim = 0.f; (void)dim;
-  for (int y = GY + 2; y < GY + GH - 2; y += 4) gfx_rect(g, GX + GW / 2, y, 1, 2, RGB(0, 110, 120));   /* where OSC 1 starts its second cycle */
+  dash_v(g, GX + GW / 2);   /* where OSC 1 starts its second cycle */
   if (ring) { float qx = 0.f, qy = 0.f; for (int x = GX + 3; x <= GX + GW - 3; x++) { const float u = (float)(x - GX - 3) * (2.f / (float)(GW - 6)), ph = u - (float)(int)u;
       const float y = cy - amp * (w1 == 3 || w1 > 2 ? ms1_sinf(6.2831853f * ph) : o2_wave(w1 == 0 ? 0 : w1 == 1 ? 1 : 2, ph));
       if (x > GX + 3) gfx_line(g, qx, qy, (float)x, y, 1.0f, RGB(0, 110, 120)); qx = (float)x; qy = y; } }
@@ -228,6 +228,10 @@ MS1_SZ static void plot_arp1(struct gfx *g, const struct view *v) {   /* gp = te
   for (int i = 0; i <= n; i += 2) gfx_rect(g, GX + 8 + (i * sw >> 8), base + 3, 1, 4, RGB(110, 110, 110));
 }
 MS1_SZ static float tri1(float a) { a -= (float)(int)a; return 4.f * ms1_absf(a - 0.5f) - 1.f; }   /* triangle -1..1 (a >= 0) */
+MS1_SZ static void tri_strip(struct gfx *g, float cy, float amp, float cyc, float off, float w, uint16_t c) {   /* a triangle trace across the picture, one point every 2 px */
+  float px = 0.f, py = 0.f;
+  for (int x = GX + 3; x <= GX + GW - 3; x += 2) { const float y = cy - amp * tri1((float)(x - GX - 3) * (1.f / (GW - 6)) * cyc + off); if (x > GX + 3) gfx_line(g, px, py, (float)x, y, w, c); px = (float)x; py = y; }
+}
 #define MFX_N 113
 static int16_t mfx_y[2][MFX_N]; static int mfx_key = -1;   /* phaser response, both ends of the sweep: recomputed only when the settings change */
 MS1_SZ static void plot_modfx(struct gfx *g, const struct view *v) {   /* gp = type (0 chorus/flanger, 1 ensemble, 2 phaser), speed, depth 0..127: the delay sweeps (triangle, as in the effect), or the phaser's notches */
@@ -243,15 +247,11 @@ MS1_SZ static void plot_modfx(struct gfx *g, const struct view *v) {   /* gp = t
     for (int pass = 0; pass < 2; pass++) for (int i = 1; i < MFX_N; i++) {
       const float x0 = (float)(GX + 3) + (float)(i - 1) * (float)(GW - 6) * (1.f / (MFX_N - 1)), x1 = x0 + (float)(GW - 6) * (1.f / (MFX_N - 1));
       gfx_line(g, x0, (float)mfx_y[pass][i - 1], x1, (float)mfx_y[pass][i], pass ? 1.2f : 2.0f, pass ? dim : C_NUM); }
-    { const float cy2 = (float)(GY + GH - 11), cyc2 = 1.f + 3.f * (float)v->gp[1] * (1.f / 127.f); float px = 0.f, py = 0.f;   /* the sweep rate: a triangle strip, more cycles when faster */
-      gfx_rect(g, GX + 4, GY + GH - 11, GW - 8, 1, RGB(70, 70, 70));
-      for (int x = GX + 3; x <= GX + GW - 3; x += 2) { const float y = cy2 - 6.f * tri1((float)(x - GX - 3) * (1.f / (GW - 6)) * cyc2); if (x > GX + 3) gfx_line(g, px, py, (float)x, y, 1.2f, dim); px = (float)x; py = y; } }
+    gfx_rect(g, GX + 4, GY + GH - 11, GW - 8, 1, RGB(70, 70, 70));   /* the sweep rate: a triangle strip, more cycles when faster */
+    tri_strip(g, (float)(GY + GH - 11), 6.f, 1.f + 3.f * (float)v->gp[1] * (1.f / 127.f), 0.f, 1.2f, dim);
     return; }
   const int nv = type == 1 ? 3 : 2; const float amp = (float)GH * 0.40f * dep, cy = (float)GY + (float)GH * 0.5f, cyc = 1.f + 3.f * (float)v->gp[1] * (1.f / 127.f);
-  for (int k = nv - 1; k >= 0; k--) { const float off = type == 1 ? (float)k * (1.f / 3.f) : (float)k * 0.25f; float px = 0.f, py = 0.f;
-    for (int x = GX + 3; x <= GX + GW - 3; x += 2) { const float y = cy - amp * tri1((float)(x - GX - 3) * (1.f / (GW - 6)) * cyc + off);
-      if (x > GX + 3) gfx_line(g, px, py, (float)x, y, k ? 1.2f : 2.0f, k ? dim : C_NUM);
-      px = (float)x; py = y; } }
+  for (int k = nv - 1; k >= 0; k--) tri_strip(g, cy, amp, cyc, type == 1 ? (float)k * (1.f / 3.f) : (float)k * 0.25f, k ? 1.2f : 2.0f, k ? dim : C_NUM);
 }
 MS1_SZ static void plot_vpatch(struct gfx *g, const struct view *v) {   /* gp[0] = intensity -63..63; the source and destination names come from k[0] / k[1]: two patch-panel plates joined by a cable, thicker the more intensity, orange when negative, unplugged at 0 */
   const int val = v->gp[0], on = val != 0, neg = val < 0, ay = val < 0 ? -val : val;
@@ -336,6 +336,24 @@ MS1_SZ static void plot_voice1(struct gfx *g, const struct view *v) {   /* gp = 
   else if (as == 0) { const int hi = pr == 2 ? 3 : pr == 1 ? 0 : 2; for (int i = 0; i < 4; i++) lane(g, 20 + i * 9, 220 - i * 5, ys[i], i == hi ? 9 : 2, i == hi ? C_NUM : RGB(70, 70, 70)); }
   else for (int i = 0; i < 4; i++) lane(g, 20 + i * 9, 220 - i * 5, ys[i], 9, C_NUM);
 }
+MS1_SZ static void chevron(struct gfx *g, int tip, int back, int y) { gfx_line(g, (float)tip, (float)y, (float)back, (float)(y - 7), 3.f, C_NUM); gfx_line(g, (float)tip, (float)y, (float)back, (float)(y + 7), 3.f, C_NUM); }   /* an arrow head */
+MS1_SZ static void plot_home(struct gfx *g, const struct view *v) {   /* ftype 0: the scope (112 points across the picture, drawn with plain rectangles: a column per point joined to the last one, no per-pixel maths); 1: the spectrum, 20 bars (80 Hz .. 5 kHz, log) with peak marks */
+  if (v->ftype == 0) {
+    const int cy = GY + GH / 2, amp = HOME_AMP; int py = cy;
+    for (int i = 0; i < 112; i++) {
+      const int y = cy - amp * v->wave[i] / 127, lo = i ? (y < py ? y : py) : y, hi = i ? (y > py ? y : py) : y;
+      gfx_rect(g, GX + 3 + i * (GW - 6) / 111, lo - 1, 2, hi - lo + 3, C_NUM); py = y;
+    }
+    return;
+  }
+  for (int b = 0; b < 20; b++) {
+    const int x = GX + 13 + b * 10, h = v->wave[b], p = v->wave[20 + b];
+    if (h > 0) gfx_rect(g, x, HOME_SPEC_BOT - h, 8, h, C_NUM);
+    if (p > 0) gfx_rect(g, x, HOME_SPEC_BOT - p - 2, 8, 2, C_T2);
+  }
+  static const uint8_t tb[3] = {1, 12, 18}; static const char *const tl[3] = {"100", "1k", "4k"};
+  for (int i = 0; i < 3; i++) gfx_text(g, &gfont_small, GX + 17 + tb[i] * 10, HOME_SPEC_BOT + 2, tl[i], RGB(130, 136, 140), GA_CENTER);
+}
 MS1_SZ static void plot_seq1(struct gfx *g, const struct view *v) {   /* gp = resolution, last step (raw 0..15 = 1..16), type (0 forward, 1 reverse, 2 alt 1, 3 alt 2), key sync: the 16 steps, the last one marked, and the direction */
   const int last = v->gp[1] + 1, ty = v->gp[2]; const float cw = 220.f / 16.f;
   for (int i = 0; i < 16; i++) { const int x = 10 + (int)((float)i * cw), on = i < last;
@@ -344,14 +362,14 @@ MS1_SZ static void plot_seq1(struct gfx *g, const struct view *v) {   /* gp = re
   const int lx = 10 + (int)((float)last * cw); gfx_rect(g, lx - 1, 66, 2, 58, C_T2); gfx_text(g, &gfont_small, lx + 4, 55, "LAST STEP", C_T2, GA_LEFT);
   const int a0 = 10, a1 = lx - 4, ay = 136;
   gfx_rect(g, a0, ay - 1, a1 - a0, 3, C_NUM);
-  if (ty != 1) { gfx_line(g, (float)(a1 + 8), (float)ay, (float)(a1 - 3), (float)(ay - 7), 3.f, C_NUM); gfx_line(g, (float)(a1 + 8), (float)ay, (float)(a1 - 3), (float)(ay + 7), 3.f, C_NUM); }
-  if (ty != 0) { gfx_line(g, (float)(a0 - 8), (float)ay, (float)(a0 + 3), (float)(ay - 7), 3.f, C_NUM); gfx_line(g, (float)(a0 - 8), (float)ay, (float)(a0 + 3), (float)(ay + 7), 3.f, C_NUM); }
+  if (ty != 1) chevron(g, a1 + 8, a1 - 3, ay);
+  if (ty != 0) chevron(g, a0 - 8, a0 + 3, ay);
 }
 MS1_SZ static void scene_graph(struct gfx *g, const struct view *v) {
   gfx_clear(g, C_BG);
   scene_top(g, v);
   const uint16_t grid = RGB(70, 70, 70);
-  if (v->graph <= 11) {   /* the pages from the virtual patches on draw their own frames */
+  if (v->graph <= 11 || v->graph == 18) {   /* the pages from the virtual patches on draw their own frames */
   gfx_frame(g, GX, GY, GW, GH + 1, grid);
   for (int i = 1; i < 4; i++) gfx_rect(g, GX + GW * i / 4, GY, 1, GH, grid);
   for (int i = 1; i < 4; i++) gfx_rect(g, GX, GY + GH * i / 4, GW, 1, i == 2 && v->graph >= 3 ? RGB(110, 110, 110) : grid);
@@ -376,6 +394,7 @@ MS1_SZ static void scene_graph(struct gfx *g, const struct view *v) {
   else if (v->graph == 15) plot_arp2(g, v);
   else if (v->graph == 16) plot_voice1(g, v);
   else if (v->graph == 17) plot_seq1(g, v);
+  else if (v->graph == 18) plot_home(g, v);
   scene_bars4(g, v);
   scene_frame(g, v);
   scene_bottom(g, v);

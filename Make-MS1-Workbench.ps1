@@ -26,6 +26,9 @@ New-Item -ItemType Directory -Path $work | Out-Null
 # 1. copy the tree (without build outputs, git data and the backup)
 & robocopy $root $work /E /XD build .git app-groove-backup /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "robocopy failed ($LASTEXITCODE)" }
+# 1b. the browser emulator (device\web: wasm_main.c, worklet.js, ...) is not part of the stock page; if it was copied into
+#     the fm1_open\web folder the stock build would compile its wasm_main.c and fail, so leave those files out of the copy
+foreach ($n in 'wasm_main.c', 'worklet.js', 'demo.js', 'enums.js', 'build.sh', 'fm2000.wasm', 'FM2000-Presets.syx') { Remove-Item -LiteralPath (Join-Path $work "web\$n") -Force -ErrorAction SilentlyContinue }
 # 2. restore the stock app, keep MS-1's version.h
 $app = Join-Path $work 'app'
 Remove-Item -LiteralPath (Join-Path $app 'ms1') -Recurse -Force

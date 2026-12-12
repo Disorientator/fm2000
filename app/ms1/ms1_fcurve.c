@@ -1,6 +1,7 @@
 #include "ms1_fcurve.h"
 #include "ms1_math.h"
-float fcurve_cut_hz(float c) {
+#include "ms1_size.h"
+MS1_SZ float fcurve_cut_hz(float c) {
   static const float kc[10] = {0, 16, 32, 48, 64, 80, 96, 112, 120, 127};
   static const float kh[10] = {70.f, 168.f, 405.f, 1043.f, 2625.f, 6080.f, 11700.f, 17500.f, 20000.f, 22000.f};
   int i = 0; while (i < 8 && c >= kc[i + 1]) i++;
@@ -8,7 +9,7 @@ float fcurve_cut_hz(float c) {
   return kh[i] * ms1_powf(kh[i + 1] / kh[i], t);
 }
 static float log10f_(float x) { return ms1_log2f(x) * 0.30103f; }
-float fcurve_db(int type, float fc, float res, float f) {
+MS1_SZ float fcurve_db(int type, float fc, float res, float f) {
   const float w = f / fc, r = res * (1.f / 127.f);
   float p;   /* |H|^2 */
   if (type == 0) {                                   /* four poles with feedback k (self-oscillation at k = 4) */

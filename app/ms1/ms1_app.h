@@ -11,6 +11,12 @@ FM1_AUDIO_CODE void ms1_app_render(int32_t *out);
 /* Control task. */
 void ms1_app_init(void);                 /* before audio produces sound; safe to call once */
 void ms1_app_poll(uint32_t now_ms);      /* every control tick */
+void ms1_app_tap_enable(int on);   /* HOME screen: switch the audio tap (scope samples and peaks) on or off */
+unsigned ms1_app_tap_get(const int16_t **buf);   /* the ring of 512 mono samples (about 11 kHz): *buf is the ring, the return value the write position (the oldest sample is at that index) */
+void ms1_ui_get_state(uint8_t o[4]);     /* page, timbre, octave, last edit page */
+#ifdef FM1_HOST_TEST
+void ms1_ui_set_state(unsigned page, unsigned tb, unsigned oct, unsigned last);
+#endif
 int  ms1_app_slot(void);                 /* 0..127, or -1 for the edit buffer (SysEx) */
 void ms1_app_select(unsigned slot);      /* load a stored program */
 int  ms1_app_store_to(unsigned slot);    /* save the current program into another slot and switch to it; 0 ok */
@@ -47,6 +53,9 @@ void ms1_app_pat_toggle(uint32_t now_ms);   /* start / stop; stopping releases i
 const char *ms1_app_notice(uint32_t now_ms);
 void ms1_app_notify(const char *text);
 
+/* Controller stream (SysEx command 7): while set, ms1_ui.c reports every panel event as  F0 7D 'M' 'S' '1' 60 <btn lo> <btn hi> <keys x4> <enc x7> F7. */
+extern uint8_t ms1_ctl_stream;
+extern uint8_t ms1_ctl_exact;   /* bit i set: parameter knob i (encoder 2 + i) gets its steps unaccelerated, because they were accelerated on the real unit already */
 /* Provided by the sealed engine library: physical MASTER knob -> output level. */
 int groove_master_update(unsigned adc);
 /* MIDI/SysEx entry points.  The SDK hooks themselves (fm1_app_midi_received / fm1_app_sysex) are defined in

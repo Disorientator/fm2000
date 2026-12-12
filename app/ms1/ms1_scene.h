@@ -7,6 +7,9 @@ struct knobview { const char *label; float v;      /* 0..1 position */
                   char text[12];                    /* number or name shown under the knob */
                   int is_name; };                   /* 1: text is a name (no bar) */
 struct vrow { const char *label; char val[14]; uint16_t col; };   /* a list row: label left, value right (col 0 = cyan) */
+#define HOME_AMP 32   /* the scope trace spans +-32 rows around the middle of the picture: five 16-row bands to send, not seven */
+#define HOME_SPEC_TOP 80   /* the spectrum bars grow upwards from row 144 to at most row 84, inside four 16-row bands */
+#define HOME_SPEC_BOT 144
 struct view {
   char slot[8], mode[10], name[13], timbre[3], filter[8], voice[8], oct[8], title[24], notice[24];
   uint8_t tflash;   /* the timbre label is drawn in the notice colour (SEL has just switched the timbre) */
@@ -18,6 +21,7 @@ struct view {
   int8_t sv[16], poff[16]; uint8_t plen[16]; int sstep, splay;   /* poff: nudge of a pattern note in 1/8 step */                   /* kind 2: step values -63..63, selected step, step playing now (-1 none) */
   char hint[28], edname[13];                         /* kind 1/3: small grey line under the rows; kind 3: the program name */
   int variant;                                      /* mock-up variants for the number position */
+  int8_t wave[112];                                  /* graph 18, the HOME screen (ftype = 0 scope, 1 spectrum): wave = scope samples -127..127, or the 20 bar heights (0..60) followed by the 20 peak marks */
   char pv[22][12]; uint32_t pen; int phl;           /* kind 5, the signal path (sel = screen 0 audio / 1 modulation): pv = the texts shown, pen = bit set -> that block or row is greyed, phl = block drawn with the orange frame (-1 none) */
 };
 void scene_draw(struct gfx *g, const struct view *v);

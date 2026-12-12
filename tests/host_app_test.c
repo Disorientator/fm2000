@@ -17,10 +17,10 @@ uint32_t fm1_flash_size(void) { return sizeof flash; }
 int fm1_flash_read(uint32_t o, void *d, size_t n) { if (o + n > sizeof flash) return -1; memcpy(d, flash + o, n); return 0; }
 int fm1_flash_erase(uint32_t o) { if (o % 4096) return -1; memset(flash + o, 0xFF, 4096); ++flash_erases; return 0; }
 int fm1_flash_write(uint32_t o, const void *d, size_t n) { for (size_t i = 0; i < n; ++i) { if ((flash[o + i] & ((const uint8_t *)d)[i]) != ((const uint8_t *)d)[i]) return -4; flash[o + i] &= ((const uint8_t *)d)[i]; } ++flash_writes; return 0; }
-static uint8_t last_reply[8]; static int replies; static uint8_t last_big[16]; static size_t last_n;
+static uint8_t last_reply[8]; static int replies; static uint8_t last_big[32]; static uint8_t cap[96][20]; static unsigned capn, cap_on; static size_t last_n;
 unsigned fm1_midi_input_source(void) { return FM1_MIDI_USB; }
 void fm1_control_request(void) {}
-int fm1_midi_send_port(unsigned p, const uint8_t *m, size_t n) { (void)p; if (n <= 16) { memcpy(last_big, m, n); last_n = n; } if (n == 8) { memcpy(last_reply, m, 8); ++replies; } return 0; }
+int fm1_midi_send_port(unsigned p, const uint8_t *m, size_t n) { (void)p; if (n <= 32) { memcpy(last_big, m, n); last_n = n; if (cap_on && capn < 96 && n <= 20) { memcpy(cap[capn], m, n); ++capn; } } if (n == 8) { memcpy(last_reply, m, 8); ++replies; } return 0; }
 static struct fm1_controls ctl; static uint64_t leds;   /* 41 LEDs: 14 buttons, 27 keys */
 #define KEYLEDS ((uint32_t)((leds >> 14) & 0x7FFFFFF))
 void fm1_controls_init(void) {} void fm1_controls_read(struct fm1_controls *s) { *s = ctl; memset(ctl.encoders, 0, sizeof ctl.encoders); }
@@ -931,6 +931,42 @@ int main(int argc, char **argv) {
         ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(40);
     }
     }
+    {   /* controller stream (SysEx command 7): panel events go out on USB MIDI */
+        uint8_t on[8] = {0xF0, 0x7D, 'M', 'S', '1', 7, 1, 0xF7}, off[8] = {0xF0, 0x7D, 'M', 'S', '1', 7, 0, 0xF7};
+        ctl = (struct fm1_controls){0}; tick(20);
+        last_n = 0; fm1_app_sysex(on, 8); tick(3);
+        CHECK(last_reply[5] == 0x49 && last_reply[6] == 1, "stream on reply");
+        tick(3); CHECK(last_n == 23 && last_big[5] == 0x60 && last_big[6] == 0 && last_big[12] == 64, "first message is the idle state");
+        { const uint8_t s0 = last_big[21]; ctl.keys = 1; tick(1); CHECK(last_n == 23 && last_big[21] == ((s0 + 1) & 127), "running number"); ctl.keys = 0; tick(2); }
+        last_n = 0; tick(5); CHECK(last_n == 0, "quiet while nothing moves");
+        ctl.buttons = 1U << 9; ctl.keys = (1U << 26) | 5U; ctl.encoders[2] = -3; ctl.encoders[6] = 2; last_n = 0; tick(1);
+        CHECK(last_n == 23 && last_big[6] == (1 << 9 & 127) && last_big[7] == ((1 << 9) >> 7), "buttons");
+        CHECK(last_big[8] == 5 && last_big[11] == ((1U << 26) >> 21), "keys");
+        CHECK(last_big[12 + 2] == 64 - 3 && last_big[12 + 6] == 66 && last_big[12 + 0] == 64, "encoder steps");
+        ctl.buttons = 1U << 6; tick(3); ctl.buttons = 0; tick(40); last_n = 0;   /* EDIT: osc 1 page, four parameter knobs */
+        { int slow, fast; ctl.encoders[2] = 1; tick(1); slow = last_big[14] - 64; last_n = 0; ctl.encoders[2] = 1; tick(1); fast = last_big[14] - 64;
+          printf("stream steps: first %d, immediately after %d\n", slow, fast);
+          CHECK(last_n == 23 && fast >= slow && fast >= 1, "a quick second click is sent with the acceleration the unit applied"); }
+        ctl.buttons = 0; ctl.keys = 0; last_n = 0; tick(1);
+        CHECK(last_n == 23 && last_big[6] == 0 && last_big[8] == 0 && last_big[14] == 64, "release is sent, steps are not repeated");
+        last_n = 0; fm1_app_sysex(off, 8); tick(3); last_n = 0; ctl.keys = 1; tick(3);
+        CHECK(last_n == 0 || last_big[5] != 0x60, "stream off");
+        ctl = (struct fm1_controls){0}; tick(5);
+        {   /* slot read-out (SysEx command 8): the stored program comes back in 37 chunks, then a 'done' message */
+            uint8_t want[MS1_PROG_BYTES], got[MS1_PROG_BYTES + 7], q[8] = {0xF0, 0x7D, 'M', 'S', '1', 8, 0, 0xF7}; unsigned chunks = 0, done = 0;
+            q[6] = 5; fm1_app_sysex((uint8_t[]){0xF0, 0x7D, 'M', 'S', '1', 1, 5, 0xF7}, 8); tick(3);   /* store the edit buffer in slot 5 */
+            CHECK(ms1_store_read(5, want) == 0, "slot 5 stored");
+            capn = 0; cap_on = 1; fm1_app_sysex(q, 8); tick(30); cap_on = 0;
+            for (unsigned i = 0; i < capn; ++i) {
+                if (cap[i][5] == 0x4A && cap[i][6] == 5 && cap[i][7] < 37) { const unsigned k = cap[i][7]; ++chunks; for (unsigned w = 0; w < 7; ++w) got[k * 7 + w] = (uint8_t)(cap[i][9 + w] | (((cap[i][8] >> w) & 1) << 7)); }
+                if (cap[i][5] == 0x4B && cap[i][6] == 5 && cap[i][7] == 1) done = 1;
+            }
+            CHECK(chunks == 37 && done && memcmp(got, want, MS1_PROG_BYTES) == 0, "slot read-out: %u chunks, done %u", chunks, done);
+            q[6] = 127; capn = 0; cap_on = 1; ms1_store_clear(127); fm1_app_sysex(q, 8); tick(5); cap_on = 0;
+            CHECK(capn == 1 && cap[0][5] == 0x4B && cap[0][7] == 0, "empty slot answers 'empty'");
+        }
+    }
+
     printf(fails ? "FAILED (%d)\n" : "all app tests passed\n", fails);
     return fails != 0;
 }

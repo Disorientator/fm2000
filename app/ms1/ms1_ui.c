@@ -18,7 +18,7 @@ enum { ROWS = 15, CELL_H = 16 };   /* the screen is sent as 15 bands of 16 rows 
 #define COL_GREEN 0x07E0
 #define COL_GREY 0xAD55
 
-#define MS1_SHOWN_VERSION "1.3.1"
+#define MS1_SHOWN_VERSION "1.3.2"
 static uint16_t dirty_rows;
 static uint8_t splash_on; static uint32_t splash_t0, splash_ms;   /* power-up splash, about 1.5 s; any button or key skips it */
 static uint16_t band[FM1_SCREEN_WIDTH * CELL_H] __attribute__((aligned(32)));
@@ -48,14 +48,25 @@ static const char *const lfo1_waves[4] = {"SAW", "SQUARE", "TRIANGLE", "S&H"};
 static const char *const lfo2_waves[4] = {"SAW", "SQUARE", "SINE", "S&H"};
 static const char *const lfo_notes[15] = {"1/1", "3/4", "2/3", "1/2", "3/8", "1/3", "1/4", "3/16", "1/6", "1/8", "3/32", "1/12", "1/16", "1/24", "1/32"};
 static const char *const on_off[2] = {"OFF", "ON"};
+struct hbtn { uint32_t t; uint8_t on, held; };
+/* One button with a short press and a hold: returns 1 once when the hold time is reached (button still down), 2 on release after a short press, else 0. */
 #define HOLD_MS 500U   /* ARP / SEQ / SAVE: hold time that opens their settings pages */
+MS1_SZ static int hbtn_step(struct hbtn *h, unsigned bit, uint32_t buttons, uint32_t pressed, uint32_t prev, uint32_t now) {
+    const uint32_t m = 1U << bit; int r = 0;
+    if (pressed & m) { h->t = now; h->on = 1; h->held = 0; }
+    if (h->on && (buttons & m) && !h->held && (int32_t)(now - h->t - HOLD_MS) >= 0) { h->held = 1; r = 1; }
+    if (h->on && (~buttons & prev & m)) { h->on = 0; if (!h->held) r = 2; }
+    return r;
+}
 #define PAGE_MODE 22     /* SEL: program mode (single/split/layer), voice split, split point */
 #define PAGE_VOICE 23    /* then voice assign / trigger / priority / unison detune, and tune / bend / transpose / vibrato (24) */
 #define PAGE_VPATCH 25   /* hold EDIT: virtual patches 1-4 (25-28) */
 #define PAGE_PAT 29      /* REC: the pattern player (a note roll of up to 64 steps for auditioning a patch) */
 #define PAGE_SONG 30     /* REC again: the song (a chain of pattern slots with repeats); REC toggles between the pattern and the song */
 #define PAGE_PATH 31     /* hold GLO: the signal path, 31 = audio path, 32 = modulation (ALGORITHM switches) */
-#define NPAGES 33
+#define NPAGES 34
+#define PAGE_HOME 33   /* HOME: the scope / the spectrum (HOME again or ALGORITHM switches the view) */
+static uint16_t fps_cnt, fps_home, polls_cnt, polls_home, bands_cnt, bands_home;   /* screen frames completed per second (the value from the last time HOME was shown is listed on the system page) */
 #define PAGE_NAME 20     /* hold SAVE: program name editor */
 #define PAGE_MANAGE 21   /* hold SAVE: store to / delete / init */
 #define PAGE_GLOBAL 18   /* GLO: MIDI channel, master tune, transpose */
@@ -117,6 +128,8 @@ static const struct page { const char *title; const struct param *p; unsigned n;
     /* 31-32  hold GLO */
     {"SIGNAL PATH 1/2", 0, 0},
     {"SIGNAL PATH 2/2", 0, 0},
+    /* 33  HOME */
+    {"HOME", 0, 0},
 };
 /* Keyboard layout (measured): the 27 keys are a chromatic F3..G5, so the 16 lower "white" keys are indices 0,2,4,6,7,9,11,12,14,16,18,19,21,23,24,26 and the 11 upper "black" keys are the rest. */
 static const char *const prog_actions[3] = {"STORE TO", "DELETE", "INIT"};
@@ -142,7 +155,7 @@ MS1_SZ static void pat_goto(int to, uint32_t now) {   /* move the cursor (wrappi
 }
 static const char *const mode_names[4] = {"SINGLE", "SPLIT", "LAYER", "VOCODR"};
 
-static unsigned page_i = 3, timbre, octave_shift = 2;   /* 2 = centre of 0..4 */
+static unsigned page_i = PAGE_HOME, timbre, octave_shift = 2;   /* 2 = centre of 0..4 */
 static uint32_t prev_buttons, prev_keys, last_stats, armed_until;
 static uint8_t key_note[27];
 static unsigned state_dirty = 1;
@@ -206,7 +219,13 @@ MS1_SZ static unsigned gfx_dirty(const struct view *a, const struct view *b) {  
         for (unsigned i = 0; i < 4; ++i) if (memcmp(&a->k[i], &b->k[i], sizeof a->k[i])) m |= band_mask(158, 201);
         if (memcmp(a->notice, b->notice, sizeof a->notice)) m |= band_mask(201, 222);
     } else if (a->graph) {
-        if (a->ftype != b->ftype || a->fcut != b->fcut || a->fres != b->fres || a->fegi != b->fegi || memcmp(a->gp, b->gp, sizeof a->gp) || (a->graph == 12 && (strcmp(a->k[0].text, b->k[0].text) || strcmp(a->k[1].text, b->k[1].text)))) m |= band_mask(52, 158);
+        unsigned pic = band_mask(52, 158);   /* the picture box; HOME sends only the rows its drawing can touch: the spectrum area, or the span the scope trace covers (old and new) */
+        if (a->graph == 18 && a->ftype == b->ftype) {
+            if (a->ftype) pic = band_mask(HOME_SPEC_TOP, HOME_SPEC_BOT);
+            else { int lo = 127, hi = -127; for (unsigned i = 0; i < 112U; ++i) { const int p = a->wave[i], q = b->wave[i]; if (p < lo) lo = p; if (q < lo) lo = q; if (p > hi) hi = p; if (q > hi) hi = q; }
+                   pic = band_mask(104 - HOME_AMP * hi / 127 - 3, 104 - HOME_AMP * lo / 127 + 5); }
+        }
+        if (a->ftype != b->ftype || a->fcut != b->fcut || a->fres != b->fres || a->fegi != b->fegi || memcmp(a->gp, b->gp, sizeof a->gp) || (a->graph == 18 && (memcmp(a->wave, b->wave, sizeof a->wave))) || (a->graph == 12 && (strcmp(a->k[0].text, b->k[0].text) || strcmp(a->k[1].text, b->k[1].text)))) m |= pic;
         for (unsigned i = 0; i < 4; ++i) if (memcmp(&a->k[i], &b->k[i], sizeof a->k[i])) m |= band_mask(158, 201);
         if (memcmp(a->title, b->title, sizeof a->title) || memcmp(a->notice, b->notice, sizeof a->notice)) m |= band_mask(201, 222);
     } else if (a->kind == 6) {
@@ -276,6 +295,8 @@ MS1_SZ static void gfx_custom(struct view *v, const uint8_t *p, const uint8_t *t
         put_row(v, "Pattern save", ms1_app_globals()->patAuto ? "Auto" : "Manual", 0); put_row(v, "Song mode", ms1_app_globals()->songLoop ? "Loop" : "Once", 0); strcpy(v->hint, "KNOB 1: save   KNOB 2: song");
         o = b; o = num(o, (int)stat_peak_pct, 0, 0); *o++ = '%'; *o = 0; put_row(v, "Peak DSP load", b, stat_peak_pct > 90 ? COL_RED : 0);
         o = b; o = num(o, (int)stat_over_raw, 0, 0); *o = 0; put_row(v, "Overruns", b, stat_over_raw ? COL_RED : 0);
+        o = b; o = num(o, (int)fps_home, 0, 0); memcpy(o, " /s", 4); put_row(v, "HOME screen", b, 0);
+        o = b; o = num(o, (int)polls_home, 0, 0); *o++ = '/'; o = num(o, (int)bands_home, 0, 0); memcpy(o, " /s", 4); put_row(v, "Polls/bands", b, 0);   /* control passes and screen bands sent per second on HOME: tells whether drawing, the display link or the pass rate sets the frame rate */   /* frames per second the HOME screen reached the last time it was shown */
         put_row(v, "Firmware", MS1_SHOWN_VERSION, 0);   /* shown version; FM1_RELEASE_VERSION must stay "Vnn" for the SDK build and updater */
     } else if (page_i == PAGE_GLOBAL) {
         const struct ms1_globals *g = ms1_app_globals();
@@ -349,6 +370,53 @@ MS1_SZ static void gfx_path(struct view *v, const uint8_t *p, const uint8_t *t) 
         }
     }
 }
+static uint8_t home_view;   /* 0 scope, 1 spectrum */
+static const struct hset { const char *lab; uint8_t n; const char *o[4]; } hsets[2][4] = {   /* the four knobs of each HOME view */
+    {{"Time", 4, {"5ms", "9ms", "19ms", "37ms"}}, {"Gain", 4, {"Auto", "x2", "x4", "x8"}}, {"Trig", 3, {"Rise", "Fall", "Free"}}, {"Hold", 2, {"Off", "On"}}},
+    {{"Range", 3, {"45dB", "60dB", "75dB"}}, {"Slope", 3, {"Flat", "+3dB", "+6dB"}}, {"Fall", 3, {"Fast", "Med", "Slow"}}, {"Peak", 2, {"Off", "On"}}}};
+static uint8_t home_set[2][4] = {{2, 0, 0, 0}, {0, 1, 1, 1}};
+MS1_SZ static void home_knob(unsigned i, int steps) {
+    const struct hset *h = &hsets[home_view][i];
+    const int n = (int)home_set[home_view][i] + (steps > 0 ? 1 : -1); home_set[home_view][i] = (uint8_t)(n < 0 ? 0 : n >= h->n ? h->n - 1 : n);
+}
+MS1_SZ static void home_fill(struct view *v, uint32_t now) {   /* the HOME screen: the scope samples (from a zero crossing, so a steady note stands still) or the spectrum bars, and the knob texts */
+    static const int16_t gc[20] = {32734, 32715, 32687, 32642, 32574, 32469, 32306, 32054, 31667, 31072, 30159, 28766, 26654, 23485, 18810, 12098, 2885, -8814, -21618, -31369};   /* 2 cos(2 pi f / 11030) in Q14, for f = 80 Hz .. 5 kHz in 19 equal ratio steps */
+    static int16_t last_wave[112], cur[20], pkv[20]; static uint32_t last_t, pk_t[20];
+    const uint8_t *st = home_set[home_view]; const int16_t *rb; const unsigned pos = ms1_app_tap_get(&rb);
+#define TB(i) rb[(pos + (i)) & 511U]
+    for (unsigned i = 0; i < 4; ++i) {
+        const struct hset *h = &hsets[home_view][i]; struct knobview *k = &v->k[i];
+        k->label = h->lab; k->is_name = 1; strcpy(k->text, h->o[st[i]]); k->v = h->n > 1 ? (float)st[i] / (float)(h->n - 1) : 0.f;
+    }
+    if (!home_view) {
+        if (st[3]) { memcpy(v->wave, last_wave, sizeof last_wave); return; }   /* hold: the picture stays */
+        const unsigned t = st[0], dec = t ? 1U << (t - 1U) : 1U, need = t ? 112U * dec : 57U, lim = 512U - need - 1U;
+        unsigned s = 0; if (st[2] != 2) for (unsigned i = 1; i < lim; ++i) if (st[2] ? (TB(i - 1) >= 0 && TB(i) < 0) : (TB(i - 1) < 0 && TB(i) >= 0)) { s = i; break; }
+        int16_t w[112];
+        for (unsigned i = 0; i < 112U; ++i) {
+            if (!t) w[i] = (int16_t)((TB(s + i / 2U) + TB(s + (i + 1U) / 2U)) / 2);
+            else { int a = 0; for (unsigned j = 0; j < dec; ++j) a += TB(s + dec * i + j); w[i] = (int16_t)(a / (int)dec); }
+        }
+        int m = st[1] ? 32768 >> st[1] : 1500;
+        if (!st[1]) for (unsigned i = 0; i < 112U; ++i) { const int a = w[i] < 0 ? -w[i] : w[i]; if (a > m) m = a; }   /* auto: scaled to the loudest sample, quiet signals are not magnified beyond 1500 of 32768 */
+        for (unsigned i = 0; i < 112U; ++i) { const int x = w[i] * 110 / m; last_wave[i] = v->wave[i] = (int8_t)(x > 127 ? 127 : x < -127 ? -127 : x); }
+        return;
+    }
+    /* spectrum: one Goertzel filter per bar over the last 512 samples; the power's log2 (3 dB per step) sets the height */
+    static const uint16_t fall_px[3] = {500, 200, 80};   /* px per second */
+    const int units = 15 + 5 * (int)st[0], tilt = 5 * (int)st[1]; const uint32_t dt = now - last_t > 200U ? 200U : now - last_t; last_t = now;
+    for (unsigned b = 0; b < 20U; ++b) {
+        int32_t s1 = 0, s2 = 0; const int32_t c = gc[b];
+        for (unsigned n = 0; n < 512U; ++n) { const int32_t s0 = (TB(n) >> 4) + (int32_t)(((int64_t)c * s1) >> 14) - s2; s2 = s1; s1 = s0; }
+        uint64_t p = (uint64_t)((int64_t)s1 * s1 + (int64_t)s2 * s2 - (((int64_t)c * s1) >> 14) * s2);
+        int lg = -1; while (p) { p >>= 1; ++lg; }                                   /* log2 of the power: 3 dB per step; a full-scale sine is about 38 */
+        int h = (lg - (38 - units) + (int)b * tilt / 16) * 60 / units; h = (h < 0 ? 0 : h > 60 ? 60 : h) * 16;   /* 1/16 px */
+        if (h >= cur[b]) cur[b] = (int16_t)h; else { const int d = (int)(dt * fall_px[st[2]] * 16U / 1000U); cur[b] = (int16_t)(cur[b] - d > h ? cur[b] - d : h); }
+        if (cur[b] >= pkv[b]) { pkv[b] = cur[b]; pk_t[b] = now; } else if ((uint32_t)(now - pk_t[b]) > 700U) { const int d = (int)(dt * 120U * 16U / 1000U); pkv[b] = (int16_t)(pkv[b] - d > cur[b] ? pkv[b] - d : cur[b]); }
+        v->wave[b] = (int8_t)(cur[b] >> 4); v->wave[20 + b] = st[3] ? (int8_t)(pkv[b] >> 4) : 0;
+    }
+#undef TB
+}
 MS1_SZ static void gfx_build(struct view *v, const uint8_t *p, const uint8_t *t, const char *sn, uint32_t now) {
     memset(v, 0, sizeof *v);
     strcpy(v->slot, sn); strcpy(v->mode, mode_names[(p[16] >> 4) & 3]); memcpy(v->name, p, 12);
@@ -359,27 +427,18 @@ MS1_SZ static void gfx_build(struct view *v, const uint8_t *p, const uint8_t *t,
     { const char *n = ms1_app_notice(now); if (n) { strncpy(v->notice, n, sizeof v->notice - 1); } }
     v->arp_on = (p[32] & 0x80) != 0; v->seq_on = (t[52] & 0x80) != 0; v->pat_on = rec_on ? 2 : ms1_app_running(); v->modified = ms1_app_modified() != 0;
     v->ovr = over_seen_at && (uint32_t)(now - over_seen_at) < 5000U; v->variant = 1;
-    if (page_i == 3) { v->graph = 1; v->ftype = t[19] & 3; v->fcut = t[20]; v->fres = t[21]; v->fegi = (int)t[22] - 64; }
-    else if (page_i == 6 || page_i == 7) v->graph = 2;
-    else if (page_i == 8 || page_i == 9) { v->graph = 3; v->gp[2] = (int)page_i - 8; }
-    else if (page_i == 12) v->graph = 4;
-    else if (page_i == 10) v->graph = 5;
-    else if (page_i == 2) v->graph = 6;
-    else if (page_i == 0) v->graph = 7;
-    else if (page_i == 11) v->graph = 9;
-    else if (page_i == 5) v->graph = 10;
-    else if (page_i >= PAGE_VPATCH && page_i < PAGE_VPATCH + 4) v->graph = 12;   /* virtual patches: a cable between the source and the destination */
-    else if (page_i == PAGE_MODE) v->graph = 13;
-    else if (page_i == 4) v->graph = 14;
-    else if (page_i == 14) v->graph = 15;
-    else if (page_i == 23) v->graph = 16;
-    else if (page_i == 15) v->graph = 17;
-    else if (page_i == 13) { v->graph = 11; v->ftype = (int)ms1_app_arp_held(); }   /* ARP 1/2: the held keys shape the pattern */
-    else if (page_i == 1) { v->graph = 8; v->ftype = t[7] & 7; }   /* OSC 2: the OSC 1 wave rides along for the ring modulation drawing */
+    { static const uint8_t gof[24] = {7, 8, 6, 1, 14, 10, 2, 2, 3, 3, 5, 9, 4, 11, 15, 17, 0, 0, 0, 0, 0, 0, 13, 16};   /* page -> graph; the virtual patches (25..28) are graph 12 */
+      v->graph = page_i < 24 ? gof[page_i] : page_i >= PAGE_VPATCH && page_i < PAGE_VPATCH + 4 ? 12 : 0;
+      if (page_i == 3) { v->ftype = t[19] & 3; v->fcut = t[20]; v->fres = t[21]; v->fegi = (int)t[22] - 64; }
+      else if (page_i == 8 || page_i == 9) v->gp[2] = (int)page_i - 8;
+      else if (page_i == 13) v->ftype = (int)ms1_app_arp_held();   /* ARP 1/2: the held keys shape the pattern */
+      else if (page_i == 1) v->ftype = t[7] & 7;
+      else if (page_i == PAGE_HOME) { v->graph = 18; v->ftype = home_view; } }   /* OSC 2: the OSC 1 wave rides along for the ring modulation drawing */
     if (page_i <= 12) last_edit = (uint8_t)page_i; else if (page_i >= PAGE_VPATCH && page_i < PAGE_VPATCH + 4) last_edit = 13;
-    if (page_i >= PAGE_PATH) { gfx_path(v, p, t); return; }
+    if (page_i == PAGE_HOME) { home_fill(v, now); strcpy(v->title, home_view ? "SPECTRUM" : "SCOPE"); }
+    if (page_i >= PAGE_PATH && page_i < PAGE_HOME) { gfx_path(v, p, t); return; }
     if ((page_i >= PAGE_STEPS && page_i <= PAGE_MANAGE) || page_i == PAGE_PAT || page_i == PAGE_SONG) { gfx_custom(v, p, t, now); return; }
-    static const char *const labs[29][4] = {
+    static const char *const labs[34][4] = {
         [0] = {"Wave", "Ctrl 1", "Ctrl 2", "DWGS"}, [1] = {"Wave", "Mod", "Semitone", "Tune"}, [2] = {"Osc 1", "Osc 2", "Noise", "Porta"},
         [3] = {"Cutoff", "Res", "EG Int", "Type"}, [4] = {"Filt Key", "Filt Vel", "Amp Key", "Amp Vel"}, [5] = {"Level", "Pan", "Gate", "Distort"},
         [6] = {"Attack", "Decay", "Sustain", "Release"}, [7] = {"Attack", "Decay", "Sustain", "Release"},
@@ -392,7 +451,7 @@ MS1_SZ static void gfx_build(struct view *v, const uint8_t *p, const uint8_t *t,
         const struct param *pr = resolve(&pages[page_i].p[i], p, t);
         const int val = param_get(pr, p, t), lo = param_lo(pr);
         struct knobview *k = &v->k[i];
-        if (v->graph == 2 || v->graph == 4 || v->graph == 6 || v->graph == 7 || v->graph == 8 || v->graph == 9 || v->graph == 10 || v->graph == 11 || v->graph >= 13) v->gp[i] = val;
+        if (v->graph == 2 || v->graph == 4 || v->graph == 6 || v->graph == 7 || v->graph == 8 || v->graph == 9 || v->graph == 10 || v->graph == 11 || (v->graph >= 13 && v->graph != 18)) v->gp[i] = val;
         else if (v->graph == 5) v->gp[i] = (i == 2 && pr->names) ? val * 127 / 14 : val;   /* delay: type, sync, time (a note value scaled to 0..127 when synced), depth */
         else if (v->graph == 12 && i == 2) v->gp[0] = val;
         else if (v->graph == 3 && i == 0) v->gp[0] = val;
@@ -428,7 +487,7 @@ MS1_SZ static void paint(void) {
     struct gfx g = { band, FM1_SCREEN_WIDTH, (int)(r * CELL_H), CELL_H };
     if (splash_on) scene_splash(&g, splash_ms, MS1_SHOWN_VERSION); else scene_draw(&g, &next_v);
     if (fm1_screen_submit(0, r * CELL_H, FM1_SCREEN_WIDTH, CELL_H, band, FM1_SCREEN_WIDTH * CELL_H) != 0) return;   /* busy or error: retried */
-    dirty_rows &= (uint16_t)~(1U << r); paint_last = r;
+    dirty_rows &= (uint16_t)~(1U << r); paint_last = r; ++bands_cnt; if (!dirty_rows) ++fps_cnt;
 }
 MS1_SZ static void key_event(unsigned key, int down) {
     if (down) {
@@ -439,6 +498,8 @@ MS1_SZ static void key_event(unsigned key, int down) {
     fm1_led_set(14 + key, down);
 }
 static uint32_t acc_now, acc_last[4];
+uint8_t ms1_ctl_exact;   /* bit i: knob i's steps arrive already accelerated (the browser copy replaying a real unit) */
+static int eff[4]; static uint8_t eff_set;   /* the steps edit_param really applied this tick, for the controller stream */
 MS1_SZ static void edit_param(unsigned i, int steps) {
     if (i >= pages[page_i].n) return;   /* pages with fewer than four parameters (and custom pages) have no knob there */
     const uint8_t *prog = ms1_app_program();
@@ -452,6 +513,8 @@ MS1_SZ static void edit_param(unsigned i, int steps) {
       mag = dt < 12U ? 8 : dt < 25U ? 5 : dt < 50U ? 3 : dt < 90U ? 2 : 1;
       if (mag > cap) mag = cap;
       if (hi > 127 && mag >= 3) mag *= 2; }   /* wide ranges (tempo 0..300) speed up only when turned fast; slow clicks stay at 1 */
+    if (ms1_ctl_exact & (1U << i)) mag = 1;
+    eff[i] = steps * mag; eff_set |= (uint8_t)(1U << i);
     int v = cur + steps * mag;
     v = v < lo ? lo : v > hi ? hi : v;
     if (pr->is_signed == 1 && v < -63) v = -63;
@@ -463,14 +526,21 @@ MS1_SZ static void edit_param(unsigned i, int steps) {
 }
 MS1_SZ static void page_group(unsigned p, unsigned *first, unsigned *count) {   /* the button groups: EDIT 0-5, ENV 6-7, LFO 8-9, FX 10-12, ARP 13-14, SEQ 15-17, GLO 18-19, SAVE 20-21, SEL 22-24, EDIT-hold 25-28 */
     static const uint8_t start[11] = {0, 6, 8, 10, 13, 15, 18, 20, 22, 25, 29};
+    if (p == PAGE_HOME) { *first = p; *count = 1; return; }
     if (p >= 31) { *first = 31; *count = 2; return; }
     if (p >= 29) { *first = p; *count = 1; return; }   /* the pattern and the song page: one page each */
     unsigned g = 0; while (g < 9 && p >= start[g + 1]) ++g;
     *first = start[g]; *count = (unsigned)(start[g + 1] - start[g]);
 }
 static uint8_t group_last[32];   /* the page last shown in each group (indexed by the first page of the group) */
+void ms1_ui_get_state(uint8_t o[4]) { o[0] = (uint8_t)page_i; o[1] = (uint8_t)timbre; o[2] = (uint8_t)octave_shift; o[3] = last_edit; }   /* SysEx command 10: where the panel is, so a browser copy can start on the same page */
 #ifdef FM1_HOST_TEST
 void groove_pages_forget(void) { memset(group_last, 0, sizeof group_last); }
+#ifdef FM1_HOST_TEST
+void ms1_ui_set_state(unsigned page, unsigned tb, unsigned oct, unsigned last) { if (page < NPAGES) page_i = page; timbre = tb & 1U; if (oct <= 4) octave_shift = oct; if (last <= 13) last_edit = (uint8_t)last; state_dirty = 1; }   /* browser copy only */
+#endif
+const struct view *groove_view(void) { return &shown_v; }   /* the browser demo runner reads the page title, slot, name and the four knob labels / value texts */
+unsigned groove_page_index(void) { return page_i; }
 void groove_show_page(unsigned p) { page_i = p; state_dirty = 1; }   /* host tools only (tests/page_shots.c): show a page directly */   /* host tests only: start every button from the first page of its group */
 #endif
 MS1_SZ static void goto_page(unsigned first, unsigned count) {   /* button: from another group, return to the page you were last on in this group; press again for the next page in it */
@@ -483,14 +553,13 @@ void fm1_led_level(unsigned key, unsigned level);   /* app/board/panel.c: 0 off 
 void fm1_led_play_green(unsigned level);            /* app/board/panel.c: PLAY/STOP's green LED, 0 .. 8 */
 enum { LED_DIM = 1, LED_MID = 4, LED_FULL = 8 };   /* 12.5%, 50%, 100% */
 MS1_SZ static unsigned page_button(unsigned p) {   /* the button whose pages these are (index as in the button list below); 14 = none */
-    return p <= 5 ? 6U : p <= 7 ? 4U : p <= 9 ? 5U : p <= 12 ? 2U : p <= 14 ? 10U : p <= 17 ? 11U : p <= 19 ? 7U : p <= 21 ? 9U : p <= 24 ? 3U : p <= 28 ? 6U : p == PAGE_PAT || p == PAGE_SONG ? 13U : 7U;
+    return p <= 5 ? 6U : p <= 7 ? 4U : p <= 9 ? 5U : p <= 12 ? 2U : p <= 14 ? 10U : p <= 17 ? 11U : p <= 19 ? 7U : p <= 21 ? 9U : p <= 24 ? 3U : p <= 28 ? 6U : p == PAGE_PAT || p == PAGE_SONG ? 13U : p == PAGE_HOME ? 8U : 7U;
 }
 MS1_SZ static void button_leds(uint32_t now, uint32_t held) {   /* idle buttons dim; full for a button that is held, for the button of the page you are on (HOME on the filter page) and for an active function; REC blinks in record mode */
     static uint8_t shown[14];   /* levels are never 0, so the first call writes them all */
     uint8_t lv[14]; memset(lv, LED_DIM, sizeof lv);
     const uint8_t *p = ms1_app_program();
     lv[page_button(page_i)] = LED_FULL;
-    if (page_i == 3) lv[8] = LED_FULL;                           /* HOME: the filter page is home */
     for (unsigned k = 0; k < 14; ++k) if ((held >> k) & 1U) lv[k] = LED_FULL;   /* held: lit at once (GLO, SEL and EDIT act on release) */
     if (p[32] & 0x80) lv[10] = LED_FULL;                         /* arpeggiator on */
     if (p[38 + 108 * timbre + 52] & 0x80) lv[11] = LED_FULL;     /* motion sequencer on */
@@ -508,6 +577,7 @@ extern void ms1_keep_runtime(void);
 MS1_SZ void groove_screen_init(void) {
     ms1_keep_runtime();
     memset(key_note, 0xFF, sizeof key_note);
+    group_last[0] = 3;   /* EDIT from HOME goes to the filter first */
     fm1_controls_init();
     for (unsigned k = 0; k < 14; ++k) fm1_led_set(k, 1);   /* all button LEDs on at power-up so the panel can be read in the dark */
     for (unsigned k = 14; k < 41; ++k) fm1_led_set(k, 0);
@@ -538,39 +608,32 @@ MS1_SZ void groove_screen_control(void) {
     /* Buttons (index from ms1_controls.py): 0 OCT-  1 OCT+  2 FX  3 SEL  4 ENV  5 LFO  6 EDIT  7 GLO  8 HOME  9 SAVE  10 ARP  11 SEQ  12 PLAY/STOP  13 REC */
     if (pressed & (1U << 2)) goto_page(10, 3);   /* FX: delay, mod fx, then EQ */
     {   /* SEL: a short press (on release) steps through the program pages (program mode, voice 1 / 2, voice 2 / 2: assign, trigger, priority, unison detune; tune, bend, transpose, vibrato); holding it switches timbre 1/2 */
-        static uint32_t sel_t; static uint8_t sel_on, sel_hold;
-        if (pressed & (1U << 3)) { sel_t = now; sel_on = 1; sel_hold = 0; }
-        if (sel_on && (c.buttons & (1U << 3)) && !sel_hold && (int32_t)(now - sel_t - HOLD_MS) >= 0) { sel_hold = 1; timbre ^= 1U; tflash_on = 1; tflash_t = now; state_dirty = 1; }
-        if (sel_on && (~c.buttons & prev_buttons & (1U << 3))) { sel_on = 0; if (!sel_hold) { goto_page(PAGE_MODE, 3); state_dirty = 1; } }
+        static struct hbtn hb; const int r = hbtn_step(&hb, 3, c.buttons, pressed, prev_buttons, now);
+        if (r == 1) { timbre ^= 1U; tflash_on = 1; tflash_t = now; state_dirty = 1; }
+        else if (r == 2) { goto_page(PAGE_MODE, 3); state_dirty = 1; }
     }
     if (pressed & (1U << 4)) goto_page(6, 2);   /* ENV: filter EG, then amp EG */
     if (pressed & (1U << 5)) goto_page(8, 2);   /* LFO: LFO 1, then LFO 2 */
     {   /* GLO: a short press (on release) opens the global pages (MIDI channel / master tune / transpose, then system info); holding it opens the signal path pages */
-        static uint32_t glo_t; static uint8_t glo_on, glo_hold;
-        if (pressed & (1U << 7)) { glo_t = now; glo_on = 1; glo_hold = 0; }
-        if (glo_on && (c.buttons & (1U << 7)) && !glo_hold && (int32_t)(now - glo_t - HOLD_MS) >= 0) { glo_hold = 1; goto_page(PAGE_PATH, 2); }
-        if (glo_on && (~c.buttons & prev_buttons & (1U << 7))) { glo_on = 0; if (!glo_hold) goto_page(PAGE_GLOBAL, 2); }
+        static struct hbtn hb; const int r = hbtn_step(&hb, 7, c.buttons, pressed, prev_buttons, now);
+        if (r == 1) goto_page(PAGE_PATH, 2); else if (r == 2) goto_page(PAGE_GLOBAL, 2);
     }
     {   /* EDIT: a short press (on release) steps through the edit pages; holding it opens the virtual patch pages */
-        static uint32_t ed_t; static uint8_t ed_on, ed_hold;
-        if (pressed & (1U << 6)) { ed_t = now; ed_on = 1; ed_hold = 0; }
-        if (ed_on && (c.buttons & (1U << 6)) && !ed_hold && (int32_t)(now - ed_t - HOLD_MS) >= 0) { ed_hold = 1; goto_page(PAGE_VPATCH, 4); ms1_app_notify("VIRTUAL PATCHES"); state_dirty = 1; }
-        if (ed_on && (~c.buttons & prev_buttons & (1U << 6))) { ed_on = 0; if (!ed_hold) goto_page(0, 6); }
+        static struct hbtn hb; const int r = hbtn_step(&hb, 6, c.buttons, pressed, prev_buttons, now);
+        if (r == 1) { goto_page(PAGE_VPATCH, 4); ms1_app_notify("VIRTUAL PATCHES"); state_dirty = 1; } else if (r == 2) goto_page(0, 6);
     }
    /* EDIT: osc 1, osc 2, mixer/porta, filter, key/velocity, amp */   /* (GLO is reserved for global settings) */
     /* ARP / SEQ: a short press switches the arpeggiator / motion sequencer on or off (on release); holding the button for 0.5 s opens its settings pages
      * (hold again for the second page) and does not switch anything. */
     {
-        static uint32_t hold_t[2]; static uint8_t hold_on[2], hold_done[2];
+        static struct hbtn hb[2];
         const uint32_t released = ~c.buttons & prev_buttons;
         for (unsigned h = 0; h < 2; ++h) {
             const uint32_t bit = 1U << (10 + h);
-            if (pressed & bit) { hold_t[h] = now; hold_on[h] = 1; hold_done[h] = 0; }
-            if (hold_on[h] && (c.buttons & bit) && !hold_done[h] && (int32_t)(now - hold_t[h] - HOLD_MS) >= 0) {
-                hold_done[h] = 1; goto_page(h ? 15 : 13, h ? 3 : 2); ms1_app_notify(h ? "SEQ SETTINGS" : "ARP SETTINGS");
-            }
+            const int r = hbtn_step(&hb[h], 10 + h, c.buttons, pressed, prev_buttons, now);
+            if (r == 1) { goto_page(h ? 15 : 13, h ? 3 : 2); ms1_app_notify(h ? "SEQ SETTINGS" : "ARP SETTINGS"); }
             if (released & bit) {
-                if (hold_on[h] && !hold_done[h]) {
+                if (r == 2) {
                     if (h == 0) {
                         const uint8_t a = ms1_app_program()[32];
                         if (a & 0x80) ms1_app_all_off();
@@ -580,22 +643,20 @@ MS1_SZ void groove_screen_control(void) {
                         ms1_app_edit(o, (uint8_t)(ms1_app_program()[o] ^ 0x80));
                     }
                 }
-                hold_on[h] = 0; state_dirty = 1;
+                state_dirty = 1;
             }
         }
     }
-    if (pressed & (1U << 8)) { page_i = 3; state_dirty = 1; }   /* HOME */
+    if (pressed & (1U << 8)) { if (page_i == PAGE_HOME) home_view ^= 1U; page_i = PAGE_HOME; state_dirty = 1; }   /* HOME: the scope; again: the spectrum */
     {   /* SAVE: a short press (on release) stores the program, asking for a second press; holding it 0.5 s opens the program pages (name, store to / delete / init) */
-        static uint32_t save_t; static uint8_t save_on, save_hold;
-        if (pressed & (1U << 9)) { save_t = now; save_on = 1; save_hold = 0; }
-        if (save_on && (c.buttons & (1U << 9)) && !save_hold && (int32_t)(now - save_t - HOLD_MS) >= 0) {
-            save_hold = 1; armed_until = 0;
+        static struct hbtn hb; const int r = hbtn_step(&hb, 9, c.buttons, pressed, prev_buttons, now);
+        if (r == 1) {
+            armed_until = 0;
             dest_slot = ms1_app_slot() < 0 ? 0U : (unsigned)ms1_app_slot();
             goto_page(PAGE_NAME, 2); ms1_app_notify("PROGRAM SETTINGS"); state_dirty = 1;
         }
-        if (save_on && (~c.buttons & prev_buttons & (1U << 9))) {
-            save_on = 0;
-            if (!save_hold) {
+        if (r == 2) {
+            {
                 static uint8_t armed_pat;   /* the first press was on the pattern page: SAVE there stores the pattern, not the program */
                 const uint8_t pp = page_i == PAGE_PAT || page_i == PAGE_SONG;
                 if (armed_until && (int32_t)(armed_until - now) > 0 && armed_pat == pp) {
@@ -624,19 +685,16 @@ MS1_SZ void groove_screen_control(void) {
     if ((pressed & (1U << 0)) && octave_shift > 0) { for (unsigned k = 0; k < 27; ++k) key_event(k, 0); --octave_shift; state_dirty = 1; }
     else if ((pressed & (1U << 1)) && octave_shift < 4) { for (unsigned k = 0; k < 27; ++k) key_event(k, 0); ++octave_shift; state_dirty = 1; }
     {   /* REC: a press opens the pattern page (HOME leaves it); on the pattern or song page a short click (on release) switches to the other one; holding it 0.5 s switches record mode on / off (pattern page) */
-        static uint32_t rec_t; static uint8_t rec_down, rec_held, rec_from;
-        if (pressed & (1U << 13)) { rec_t = now; rec_down = 1; rec_held = 0; rec_from = (uint8_t)page_i; if (page_i != PAGE_PAT && page_i != PAGE_SONG) { page_i = PAGE_PAT; state_dirty = 1; } }
-        if (rec_down && (c.buttons & (1U << 13)) && !rec_held && (int32_t)(now - rec_t - HOLD_MS) >= 0) { rec_held = 1; if (page_i == PAGE_PAT) { rec_on ^= 1U; ms1_app_notify(rec_on ? "RECORD ON" : "RECORD OFF"); state_dirty = 1; } }
-        if (rec_down && (~c.buttons & prev_buttons & (1U << 13))) {
-            rec_down = 0;
-            if (!rec_held && rec_from == page_i && (page_i == PAGE_PAT || page_i == PAGE_SONG)) { page_i = page_i == PAGE_PAT ? PAGE_SONG : PAGE_PAT; state_dirty = 1; }
-        }
+        static struct hbtn hb; static uint8_t rec_from;
+        if (pressed & (1U << 13)) { rec_from = (uint8_t)page_i; if (page_i != PAGE_PAT && page_i != PAGE_SONG) { page_i = PAGE_PAT; state_dirty = 1; } }
+        const int r = hbtn_step(&hb, 13, c.buttons, pressed, prev_buttons, now);
+        if (r == 1) { if (page_i == PAGE_PAT) { rec_on ^= 1U; ms1_app_notify(rec_on ? "RECORD ON" : "RECORD OFF"); state_dirty = 1; } }
+        else if (r == 2 && rec_from == page_i && (page_i == PAGE_PAT || page_i == PAGE_SONG)) { page_i = page_i == PAGE_PAT ? PAGE_SONG : PAGE_PAT; state_dirty = 1; }
     }
     {   /* PLAY/STOP: a short press (on release) starts or stops the pattern; holding it 0.5 s stops all playing notes */
-        static uint32_t ps_t; static uint8_t ps_on, ps_hold;
-        if (pressed & (1U << 12)) { ps_t = now; ps_on = 1; ps_hold = 0; }
-        if (ps_on && (c.buttons & (1U << 12)) && !ps_hold && (int32_t)(now - ps_t - HOLD_MS) >= 0) { ps_hold = 1; ms1_app_all_off(); ms1_app_notify("ALL NOTES OFF"); state_dirty = 1; }
-        if (ps_on && (~c.buttons & prev_buttons & (1U << 12))) { ps_on = 0; if (!ps_hold) { ms1_app_pat_toggle(now); ms1_app_notify(ms1_app_running() ? (ms1_app_song()->on ? "SONG ON" : "PATTERN ON") : (ms1_app_song()->on ? "SONG OFF" : "PATTERN OFF")); state_dirty = 1; } }
+        static struct hbtn hb; const int r = hbtn_step(&hb, 12, c.buttons, pressed, prev_buttons, now);
+        if (r == 1) { ms1_app_all_off(); ms1_app_notify("ALL NOTES OFF"); state_dirty = 1; }
+        else if (r == 2) { ms1_app_pat_toggle(now); ms1_app_notify(ms1_app_running() ? (ms1_app_song()->on ? "SONG ON" : "PATTERN ON") : (ms1_app_song()->on ? "SONG OFF" : "PATTERN OFF")); state_dirty = 1; }
     }
     /* Encoders: 0 SELECT (program)  6 PRESETS (bank, 16 programs; the step cursor on the step editor and pattern pages)  1 ALGORITHM (page)  2..5 KNOB1..4 (parameters) */
     {
@@ -661,6 +719,7 @@ MS1_SZ void groove_screen_control(void) {
     if (c.encoders[1] && page_i == PAGE_PAT) {   /* ALGORITHM on the pattern page (a group of one page): nudges the note on the cursor step, 1/8 step per click, up to half a step early / late */
         struct ms1_pat *pt = ms1_app_pat(); int8_t *o = &pt->off[sel_pat & 63];
         if (pt->note[sel_pat & 63]) { const int n = *o + c.encoders[1]; *o = (int8_t)(n < -4 ? -4 : n > 4 ? 4 : n); pat_hold = now + 3000U; state_dirty = 1; }
+    } else if (c.encoders[1] && page_i == PAGE_HOME) { home_view ^= 1U; state_dirty = 1;   /* ALGORITHM on HOME: the other view */
     } else if (c.encoders[1]) {   /* ALGORITHM: steps through the pages of the current group only (EDIT, ENV, LFO, FX, ARP, SEQ, GLO, SAVE, VOICE) */
         unsigned first, count; page_group(page_i, &first, &count);
         int pg = (int)(page_i - first) + (c.encoders[1] > 0 ? 1 : -1);
@@ -725,6 +784,8 @@ MS1_SZ void groove_screen_control(void) {
         }
         if (c.encoders[4]) { int n = pt->steps + c.encoders[4]; pt->steps = (uint8_t)(n < 1 ? 1 : n > MS1_PAT_MAX ? MS1_PAT_MAX : n); if (pt->next >= pt->steps) pt->next = 0; if (sel_pat >= pat_span()) sel_pat = pat_span() - 1U; state_dirty = 1; }   /* KNOB3: pattern length */
         if (c.encoders[5]) { int t = pt->tempo + c.encoders[5] * (c.encoders[5] < -2 || c.encoders[5] > 2 ? 3 : 1); pt->tempo = (uint16_t)(t < 40 ? 40 : t > 240 ? 240 : t); state_dirty = 1; }   /* KNOB4: tempo */
+    } else if (page_i == PAGE_HOME) {
+        for (unsigned i = 0; i < 4; ++i) if (c.encoders[2 + i]) { home_knob(i, c.encoders[2 + i]); state_dirty = 1; }
     } else
     for (unsigned i = 0; i < 4; ++i) if (c.encoders[2 + i]) {
         acc_now = now; edit_param(i, c.encoders[2 + i]); state_dirty = 1;
@@ -737,6 +798,20 @@ MS1_SZ void groove_screen_control(void) {
         if (run != run_prev || (page_i == PAGE_PAT && pl != pl_prev) || (page_i == PAGE_SONG && sp != sp_prev)) state_dirty = 1;
         run_prev = (uint8_t)run; pl_prev = pl; sp_prev = sp;
     }
+    if (ms1_ctl_stream) {   /* controller stream: the whole button / key state plus the encoder steps not yet reported (7 bit each, 64 = no movement); a message that could not be sent is repeated on the next tick */
+        static int pend[7]; static uint32_t sb, sk; static uint8_t first = 1, seq;
+        int moved = first || c.buttons != sb || c.keys != sk;
+        for (unsigned i = 0; i < 7; ++i) { pend[i] += (i >= 2 && i < 6 && (eff_set >> (i - 2) & 1U)) ? eff[i - 2] : c.encoders[i]; if (pend[i]) moved = 1; }   /* parameter knobs: the accelerated steps, so the copy lands on the same value */
+        if (moved) {
+            uint8_t m[23] = {0xF0, 0x7D, 'M', 'S', '1', 0x60, (uint8_t)(c.buttons & 127U), (uint8_t)((c.buttons >> 7) & 127U), (uint8_t)(c.keys & 127U), (uint8_t)((c.keys >> 7) & 127U), (uint8_t)((c.keys >> 14) & 127U), (uint8_t)((c.keys >> 21) & 127U)};
+            int d[7];
+            for (unsigned i = 0; i < 7; ++i) { d[i] = pend[i] > 63 ? 63 : pend[i] < -63 ? -63 : pend[i]; m[12 + i] = (uint8_t)(64 + d[i]); }
+            { const int sl = ms1_app_slot(); m[19] = (uint8_t)(sl < 0 ? 0 : sl & 127); m[20] = (uint8_t)((sl >= 0 ? 1U : 0U) | (ms1_app_modified() ? 2U : 0U)); }   /* the program slot the unit is on, and whether it has unsaved edits */
+            m[21] = seq; m[22] = 0xF7;   /* running number: the receiver ignores a message it has already seen (the same number twice in a row) */
+            if (fm1_midi_send_port(FM1_MIDI_USB, m, sizeof m) == 0) { seq = (uint8_t)((seq + 1U) & 127U); sb = c.buttons; sk = c.keys; first = 0; for (unsigned i = 0; i < 7; ++i) pend[i] -= d[i]; }
+        }
+    }
+    eff_set = 0;
     prev_buttons = c.buttons; prev_keys = c.keys;
     ms1_app_poll(now);
     {   /* the keys of the pattern notes that are sounding light as if they were pressed (notes outside the 27 keys have none); a key held by hand stays lit */
@@ -759,6 +834,10 @@ MS1_SZ void groove_screen_control(void) {
         last_stats = now; state_dirty = 1;
     }
     if (armed_until && (int32_t)(armed_until - now) <= 0) { armed_until = 0; state_dirty = 1; }
+    { static uint32_t fps_t; ms1_app_tap_enable(page_i == PAGE_HOME);
+      if ((uint32_t)(now - fps_t) >= 1000U) { if (page_i == PAGE_HOME) { fps_home = fps_cnt; polls_home = polls_cnt; bands_home = bands_cnt; } fps_cnt = 0; polls_cnt = 0; bands_cnt = 0; fps_t = now; }
+      ++polls_cnt;
+      if (page_i == PAGE_HOME) state_dirty = 1; }   /* HOME: the scope / spectrum are rebuilt every control pass (a frame is only started when the last one is complete, and only the bands that changed are sent) */
     if (tflash_on && (int32_t)(now - tflash_t - 2000U) >= 0) { tflash_on = 0; state_dirty = 1; }
     const char *shown_notice = ms1_app_notice(now);
     if (shown_notice != last_notice) { last_notice = shown_notice; state_dirty = 1; }

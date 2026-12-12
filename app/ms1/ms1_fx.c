@@ -1,6 +1,7 @@
 #include <stddef.h>
 #include "ms1_fx.h"
 #include "ms1_math.h"
+#include "ms1_size.h"
 
 /* MS2000 tables (Korg MIDI Implementation T-12, T-13, T-2) */
 static const float kHiHz[30] MS1_AUDIO_DATA = {1000,1250,1500,1750,2000,2250,2500,2750,3000,3250,3500,3750,4000,4250,4500,4750,5000,5250,5500,5750,6000,7000,8000,9000,10000,11000,12000,14000,16000,18000};
@@ -25,7 +26,7 @@ void ms1_fx_decode(const uint8_t *p, struct ms1_fxparam *o) {
   if (o->eqLoG > 12) o->eqLoG = 12;
   if (o->eqLoG < -12) o->eqLoG = -12;
 }
-void ms1_fxcal_defaults(struct ms1_fxcal *c) {
+MS1_SZ void ms1_fxcal_defaults(struct ms1_fxcal *c) {
   c->enable = 1.f;
   c->dlyMinMs = 1.f; c->dlyMaxMs = 1000.f; c->dlyFbMax = 0.85f; c->dlyLevel = 0.55f; c->dlyDamp = 0.f; c->dlyRatioLR = 0.6667f;
   c->mfxLfoMinHz = 0.25f; c->mfxLfoOct = 5.f; c->mfxMix = 0.8f;
@@ -53,12 +54,12 @@ static const float kMfxHz[3][8] MS1_AUDIO_DATA = {   /* LFO rate (Hz) vs speed: 
   {0.10f, 0.13f, 0.42f, 1.58f, 4.8f, 10.f, 13.3f, 16.f},
   {0.10f, 0.13f, 0.25f, 1.08f, 3.2f, 7.7f, 10.7f, 12.3f},
   {0.05f, 0.10f, 0.38f, 0.85f, 1.5f, 2.4f, 3.4f, 6.f} };
-void ms1_fx_init(struct ms1_fx *f, float sr) {
+MS1_SZ void ms1_fx_init(struct ms1_fx *f, float sr) {
   uint8_t *b = (uint8_t *)f;
   for (size_t i = 0; i < sizeof *f; i++) { b[i] = 0; __asm__ volatile("" ::: "memory"); }
   ms1_fxcal_defaults(&f->cal); f->sr = sr; f->tempo = 120; f->rng = 0x2545F491u;
 }
-void ms1_fx_attach(struct ms1_fx *f, void *mem, unsigned bytes) {
+MS1_SZ void ms1_fx_attach(struct ms1_fx *f, void *mem, unsigned bytes) {
   if (!mem || bytes < MS1_FX_BYTES || ((uintptr_t)mem & 3u)) { f->db[0] = f->db[1] = 0; f->mb[0] = f->mb[1] = 0; return; }
   uint8_t *b = (uint8_t *)mem; for (unsigned i = 0; i < MS1_FX_BYTES; i++) { b[i] = 0; __asm__ volatile("" ::: "memory"); }
   f->mb[0] = (float *)b; f->mb[1] = f->mb[0] + MS1_MFX_LEN;

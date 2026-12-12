@@ -1,4 +1,5 @@
 /* MS-1 application layer.  Written for this project against the public FM-1 SDK headers. */
+#include "ms1_size.h"
 #include "ms1_app.h"
 #include "ms1_clock.h"
 #include "ms1_synth.h"
@@ -34,12 +35,12 @@ int ms1_app_running(void) { return pat.run || sng.run; }
 int ms1_app_song_pos(void) { return sng.run && !sng.fin ? (int)sp_pos : -1; }
 static unsigned sp_slot_now(void);
 int ms1_app_play_step(void) { return pat.run ? pat.play : sng.run && sp_slot_now() == pat_slot ? sng.play : -1; }
-static void pat_load_slot(unsigned slot) {   /* the stored pattern of the slot into pat (an empty one when there is none); the player state stays */
+MS1_SZ static void pat_load_slot(unsigned slot) {   /* the stored pattern of the slot into pat (an empty one when there is none); the player state stays */
     uint8_t r[MS1_PAT_BYTES];
     if (ms1_pattern_load(slot, r) != 0 || ms1_pat_unpack(&pat, r) != 0) { ms1_pat_blank(&pat); ms1_pat_pack(&pat, r); }
     memcpy(pat_saved, r, sizeof r); pat_mod = 0; pat_slot = (uint8_t)slot;
 }
-void ms1_app_pat_select(unsigned slot) {   /* the slot to edit: what was edited in the one left is kept (queued like an automatic save) */
+MS1_SZ void ms1_app_pat_select(unsigned slot) {   /* the slot to edit: what was edited in the one left is kept (queued like an automatic save) */
     slot %= MS1_PAT_SLOTS; if (slot == pat_slot) return;
     uint8_t r[MS1_PAT_BYTES]; ms1_pat_pack(&pat, r); if (memcmp(r, pat_saved, sizeof r)) ms1_pattern_save(pat_slot, r);
     pat_load_slot(slot); song.cur = (uint8_t)slot;
@@ -47,24 +48,24 @@ void ms1_app_pat_select(unsigned slot) {   /* the slot to edit: what was edited 
 static uint8_t sp_slot;   /* the slot the song player plays now */
 static struct ms1_globals glob;   /* (defined again below with the other settings) */
 static unsigned sp_slot_now(void) { return sp_slot; }
-static void song_data(unsigned slot) {   /* the pattern of the slot into the song player (the slot being edited plays as it is now) */
+MS1_SZ static void song_data(unsigned slot) {   /* the pattern of the slot into the song player (the slot being edited plays as it is now) */
     sp_slot = (uint8_t)slot;
     if (slot == pat_slot) { ms1_pat_copy_data(&sng, &pat); return; }
     uint8_t r[MS1_PAT_BYTES]; if (ms1_pattern_load(slot, r) != 0 || ms1_pat_unpack(&sng, r) != 0) ms1_pat_blank(&sng);
 }
-static void song_wrap(struct ms1_pat *p) {   /* a pass of the song player ended: repeat, go on to the next entry, loop or end */
+MS1_SZ static void song_wrap(struct ms1_pat *p) {   /* a pass of the song player ended: repeat, go on to the next entry, loop or end */
     if (++sp_rep >= song.reps[sp_pos]) {
         sp_rep = 0;
         if (++sp_pos >= song.len) { if (glob.songLoop) sp_pos = 0; else { p->fin = 1; return; } }
     }
     song_data(song.slot[sp_pos]);
 }
-void ms1_app_pat_save(uint32_t now) {   /* SAVE on the pattern page: written now, even while it plays */
+MS1_SZ void ms1_app_pat_save(uint32_t now) {   /* SAVE on the pattern page: written now, even while it plays */
     uint8_t r[MS1_PAT_BYTES]; ms1_pat_pack(&pat, r); memcpy(pat_saved, r, sizeof r); pat_mod = 0; ms1_pattern_save(pat_slot, r);
     (void)ms1_store_poll(now, 1); (void)ms1_store_poll(now, 1);   /* the second call writes the sector when the first one had a program write to finish */
 }
-void ms1_app_song_save(uint32_t now) { song_saved = song; song_mod = 0; ms1_song_save(&song); (void)ms1_store_poll(now, 1); (void)ms1_store_poll(now, 1); }
-void ms1_app_pat_toggle(uint32_t now) {   /* start / stop: the song when song mode is on, else the pattern being edited */
+MS1_SZ void ms1_app_song_save(uint32_t now) { song_saved = song; song_mod = 0; ms1_song_save(&song); (void)ms1_store_poll(now, 1); (void)ms1_store_poll(now, 1); }
+MS1_SZ void ms1_app_pat_toggle(uint32_t now) {   /* start / stop: the song when song mode is on, else the pattern being edited */
     if (pat.run || sng.run) { ms1_pat_stop(&pat, pat_note); ms1_pat_stop(&sng, pat_note); }
     else if (song.on) { sp_pos = 0; sp_rep = 0; song_data(song.slot[0]); ms1_pat_start(&sng, now); }
     else ms1_pat_start(&pat, now);
@@ -81,6 +82,20 @@ static const char *notice_text;
 static uint32_t notice_until;
 
 /* ---- audio ------------------------------------------------------------------------- */
+/* Audio tap for the HOME screen (scope and spectrum): while the screen asks for it (tap_on), every block adds 32 samples to a ring of 512 (the mono mix, each the average of 4 frames: about 11 kHz).  Nothing runs when HOME is not shown. */
+#define TAP_N 512U
+static int16_t tap_buf[TAP_N]; static volatile uint32_t tap_pos; static volatile uint8_t tap_on;
+void ms1_app_tap_enable(int on) { tap_on = on ? 1U : 0U; }
+unsigned ms1_app_tap_get(const int16_t **buf) { *buf = tap_buf; return (unsigned)tap_pos; }
+FM1_AUDIO_CODE static void tap_block(const int32_t *out) {
+    uint32_t p = tap_pos;
+    for (unsigned f = 0; f < FM1_BLOCK_FRAMES; f += 4U) {
+        int32_t s = 0;
+        for (unsigned j = 0; j < 4U; ++j) s += (out[2U * (f + j)] >> 3) + (out[2U * (f + j) + 1U] >> 3);
+        s >>= 8; tap_buf[p++ & (TAP_N - 1U)] = (int16_t)(s > 32767 ? 32767 : s < -32768 ? -32768 : s);   /* 4 frames x 2 sides, Q23 -> Q15 */
+    }
+    tap_pos = p;
+}
 FM1_AUDIO_CODE void ms1_app_render(int32_t *out) {
     if (!ready) {
         for (unsigned i = 0; i < FM1_BLOCK_WORDS; ++i) { out[i] = 0; __asm__ volatile("" ::: "memory"); }   /* barrier: no hidden memset call (flash code) in the audio interrupt */
@@ -94,10 +109,11 @@ FM1_AUDIO_CODE void ms1_app_render(int32_t *out) {
         for (unsigned i = 0; i < FM1_BLOCK_WORDS; ++i) out[i] = (int32_t)((float)out[i] * g);
         ++warm;
     }
+    if (tap_on) tap_block(out);
 }
 
 /* ---- built-in starter program: a plain saw patch written for this project ----------- */
-static void init_program(uint8_t p[MS1_PROG_BYTES]) {
+MS1_SZ static void init_program(uint8_t p[MS1_PROG_BYTES]) {
     memset(p, 0, MS1_PROG_BYTES);
     memcpy(p, "INIT Saw    ", 12);
     p[18] = 60; p[31] = 120; p[34] = 80; p[35] = 1;   /* arpeggiator gate 80%, resolution 1/16 */   /* program-level bytes as in the browser simulator */
@@ -119,14 +135,14 @@ void ms1_app_notify(const char *text) { notice(text, fm1_millis()); }
 const char *ms1_app_notice(uint32_t now) { return (notice_text && (int32_t)(notice_until - now) > 0) ? notice_text : NULL; }
 
 /* ---- program handling ---------------------------------------------------------------- */
-static void stage(const uint8_t *p, uint32_t now) {
+MS1_SZ static void stage(const uint8_t *p, uint32_t now) {
     memcpy(want, p, MS1_PROG_BYTES);
     want_valid = 1;
     int r = ms1_stage_program(&synth, want);
     if (r == 0) want_valid = 0;
     else if (r == -1) { want_valid = 0; notice("VOCODER NOT SUPPORTED", now); }   /* -2: still pending, poll retries */
 }
-void ms1_app_select(unsigned s) {
+MS1_SZ void ms1_app_select(unsigned s) {
     uint8_t p[MS1_PROG_BYTES];
     uint32_t now = fm1_millis();
     if (s >= MS1_SLOTS) return;
@@ -135,26 +151,26 @@ void ms1_app_select(unsigned s) {
     kheld_clear(); ms1_arp_reset(&synth, &arp); ms1_all_notes_off(&synth);
     stage(p, now);
 }
-int ms1_app_save(void) {
+MS1_SZ int ms1_app_save(void) {
     if (slot_now < 0) { notice("NO SLOT - USE STORE", fm1_millis()); return -1; }
     if (ms1_store_write((unsigned)slot_now, ms1_raw_program(&synth)) != 0) { notice("SAVE FAILED", fm1_millis()); return -2; }
     modified = 0; notice("SAVED", fm1_millis());
     return 0;
 }
-int ms1_app_store_to(unsigned slot) {
+MS1_SZ int ms1_app_store_to(unsigned slot) {
     if (slot >= MS1_SLOTS) return -1;
     if (ms1_store_write(slot, ms1_raw_program(&synth)) != 0) { notice("STORE FAILED", fm1_millis()); return -2; }
     slot_now = (int)slot; modified = 0; notice("STORED", fm1_millis());
     return 0;
 }
-int ms1_app_delete(unsigned slot) {
+MS1_SZ int ms1_app_delete(unsigned slot) {
     if (slot >= MS1_SLOTS) return -1;
     if (ms1_store_clear(slot) != 0) { notice("DELETE FAILED", fm1_millis()); return -2; }
     if ((int)slot == slot_now) modified = 1;   /* the edit buffer is no longer backed by a stored program */
     notice("DELETED", fm1_millis());
     return 0;
 }
-void ms1_app_init_edit(void) {
+MS1_SZ void ms1_app_init_edit(void) {
     uint8_t p[MS1_PROG_BYTES];
     init_program(p);
     kheld_clear(); ms1_arp_reset(&synth, &arp); ms1_all_notes_off(&synth);
@@ -170,18 +186,18 @@ static volatile uint32_t clk_q[CLKQ]; static volatile uint32_t clk_w, clk_r;   /
 float ms1_app_clock_bpm(void) { return clk.bpm; }
 int ms1_app_clock_active(void) { return clk_ext; }
 static volatile uint8_t midi_ch;   /* 0 = omni, 1..16 */
-static void apply_globals(void) { clk_ext = 0xFF;   /* forces clock_poll to apply the (possibly changed) clock mode */ midi_ch = glob.midiCh; ms1_set_global_pitch(&synth, (float)glob.transpose + (float)glob.tune / 100.f); }
+MS1_SZ static void apply_globals(void) { clk_ext = 0xFF;   /* forces clock_poll to apply the (possibly changed) clock mode */ midi_ch = glob.midiCh; ms1_set_global_pitch(&synth, (float)glob.transpose + (float)glob.tune / 100.f); }
 const struct ms1_globals *ms1_app_globals(void) { return &glob; }
-void ms1_app_set_globals(const struct ms1_globals *g) { glob = *g; apply_globals(); ms1_globals_save(&glob); }
+MS1_SZ void ms1_app_set_globals(const struct ms1_globals *g) { glob = *g; apply_globals(); ms1_globals_save(&glob); }
 unsigned ms1_app_modified(void) { return modified; }
 void ms1_app_edit(unsigned off, uint8_t v) { if (off < MS1_PROG_BYTES) { ms1_edit_byte(&synth, off, v); modified = 1; } }
 void ms1_app_note(unsigned n, unsigned v) { key_in(n, v); }
-unsigned ms1_app_arp_held(void) {   /* keys the ARP 1/2 graph draws: the arpeggiator's (latched ones included) when it is on, the keys held now when it is off */
+MS1_SZ unsigned ms1_app_arp_held(void) {   /* keys the ARP 1/2 graph draws: the arpeggiator's (latched ones included) when it is on, the keys held now when it is off */
     if (ms1_arp_enabled(&synth)) return arp.nHeld;
     unsigned n = 0; for (unsigned i = 0; i < 4; ++i) { uint32_t w = kheld[i]; while (w) { w &= w - 1; ++n; } }
     return n; }
-void ms1_app_all_off(void) { kheld_clear(); ms1_pat_forget(&pat); ms1_pat_forget(&sng); ms1_arp_reset(&synth, &arp); ms1_all_notes_off(&synth); }   /* the pattern (if running) simply plays on with its next step */
-void ms1_app_pat_stop(void) { ms1_pat_stop(&pat, pat_note); ms1_pat_stop(&sng, pat_note); }
+MS1_SZ void ms1_app_all_off(void) { kheld_clear(); ms1_pat_forget(&pat); ms1_pat_forget(&sng); ms1_arp_reset(&synth, &arp); ms1_all_notes_off(&synth); }   /* the pattern (if running) simply plays on with its next step */
+MS1_SZ void ms1_app_pat_stop(void) { ms1_pat_stop(&pat, pat_note); ms1_pat_stop(&sng, pat_note); }
 
 /* ---- MIDI input (routing task -> control task ring) ------------------------------------ */
 enum { RING = 64 };
@@ -212,7 +228,7 @@ void ms1_app_midi_in(unsigned source, const uint8_t *m, size_t n) {
     barrier();
     ring_w = w + 1U;
 }
-static void drain_midi(void) {
+MS1_SZ static void drain_midi(void) {
     while (ring_r != ring_w) {
         uint32_t e = ring[ring_r % RING];
         barrier();
@@ -230,8 +246,10 @@ static void drain_midi(void) {
 /* ---- SysEx ------------------------------------------------------------------------------
  * 1. Korg MS2000/microKORG "current program data dump" (F0 42 3g 58 40 <data> F7): loaded into the edit buffer.
  * 2. MS-1 command  F0 7D 'M' 'S' '1' cmd arg F7:  cmd 1 = store the edit buffer in slot arg,
- *    cmd 2 = select slot arg, cmd 6 = read the edit buffer (see below).  The reply is the same frame with cmd | 0x40 on success. */
+ *    cmd 2 = select slot arg, cmd 6 = read the edit buffer (see below), cmd 9 = the edit buffer is an edited copy of slot arg.  The reply is the same frame with cmd | 0x40 on success. */
 static uint8_t sx[1024];
+static uint8_t dmp_slot = 255, dmp_idx; static unsigned dmp_port;   /* program read-out in progress (SysEx command 8) */
+uint8_t ms1_ctl_stream;   /* SysEx command 7: the panel's knob, button and key events are sent on USB MIDI (a browser or PC copy of the FM-2000 follows the real unit) */
 static volatile unsigned sx_len;
 static uint8_t sx_source;
 static volatile unsigned sx_drops;   /* SysEx messages dropped because the previous one was still being handled */
@@ -248,7 +266,7 @@ static void sysex_reply(unsigned cmd, unsigned arg) {
     uint8_t r[8] = {0xF0, 0x7D, 'M', 'S', '1', (uint8_t)cmd, (uint8_t)arg, 0xF7};
     (void)fm1_midi_send_port(sx_source, r, sizeof r);
 }
-static void handle_sysex(uint32_t now) {
+MS1_SZ static void handle_sysex(uint32_t now) {
     unsigned n = sx_len;
     if (!n) return;
     if (sx[0] == 0xF0 && sx[n - 1] == 0xF7) {
@@ -258,6 +276,8 @@ static void handle_sysex(uint32_t now) {
                 if (ms1_store_write(arg, want_valid ? want : ms1_raw_program(&synth)) == 0) {   /* a dump that is still waiting to be staged is the newest program */ slot_now = (int)arg; modified = 0; notice("STORED", now); sysex_reply(0x41, arg); }
                 else sysex_reply(0x7F, arg);
             } else if (cmd == 2 && arg < MS1_SLOTS) { ms1_app_select(arg); sysex_reply(0x42, arg); }
+            else if (cmd == 10) { uint8_t st[4], r[12] = {0xF0, 0x7D, 'M', 'S', '1', 0x4E, 0, 0, 0, 0, 0, 0xF7}; ms1_ui_get_state(st); r[7] = st[0] & 127U; r[8] = st[1] & 127U; r[9] = st[2] & 127U; r[10] = st[3] & 127U; (void)fm1_midi_send_port(sx_source, r, sizeof r); }   /* where the panel is: page, timbre, keyboard octave, last edit page (reply 0x4E) */
+            else if (cmd == 9 && arg < MS1_SLOTS) { slot_now = (int)arg; modified = 1; sysex_reply(0x4D, arg); }   /* the edit buffer (just loaded by a program dump) belongs to this slot again, as an edited copy of it */
             else if (cmd == 3) { ms1_set_features(&synth, (uint8_t)arg); if (!(arg & MS1_FEAT_ARP)) ms1_arp_reset(&synth, &arp); sysex_reply(0x43, ms1_features(&synth)); }
             else if (cmd == 4) sysex_reply(0x44, ms1_features(&synth));
             else if (cmd == 5 && arg < MS1_SLOTS) {   /* verify: 21-bit checksum of the stored program (0 = empty) */
@@ -280,6 +300,12 @@ static void handle_sysex(uint32_t now) {
                     (void)fm1_midi_send_port(sx_source, r, sizeof r);
                 }
             }
+            else if (cmd == 8 && arg < MS1_SLOTS) {   /* read a stored program out (bank copy to a browser): 37 chunks of 7 bytes, then 0x4B (1 = done, 0 = empty slot); sent a few per tick by dump_poll */
+                uint8_t p[MS1_PROG_BYTES];
+                if (ms1_store_read(arg, p) == 0) { dmp_slot = (uint8_t)arg; dmp_idx = 0; dmp_port = sx_source; }
+                else { uint8_t r[9] = {0xF0, 0x7D, 'M', 'S', '1', 0x4B, (uint8_t)arg, 0, 0xF7}; (void)fm1_midi_send_port(sx_source, r, sizeof r); }
+            }
+            else if (cmd == 7) { ms1_ctl_stream = (uint8_t)(arg & 1u); sysex_reply(0x49, ms1_ctl_stream); }   /* controller stream on / off (not stored: off after every power-up) */
             else sysex_reply(0x7F, arg);
         } else if (n > 6 && sx[1] == 0x42 && (sx[2] & 0xF0) == 0x30 && sx[3] == 0x58 && sx[4] == 0x40) {
             uint8_t p[MS1_PROG_BYTES];
@@ -297,7 +323,7 @@ static void handle_sysex(uint32_t now) {
 }
 
 /* ---- control task --------------------------------------------------------------------- */
-void ms1_app_init(void) {
+MS1_SZ void ms1_app_init(void) {
     ms1_init(&synth, RATE); ms1_arp_init(&arp); ms1_pat_init(&pat); ms1_pat_init(&sng);
     if (ms1_song_load(&song) != 0) { memset(&song, 0, sizeof song); song.len = 1; memset(song.reps, 1, sizeof song.reps); }   /* no song stored: one entry, slot 1, once */
     song_saved = song; song_mod = 0; sp_pos = sp_rep = 0;
@@ -308,7 +334,7 @@ void ms1_app_init(void) {
     ring_w = ring_r = 0; sx_len = 0; pc_pending = -1; clk_w = clk_r = 0; ms1_clock_init(&clk);
     ms1_app_select(0);
 }
-static void clock_poll(uint32_t now) {
+MS1_SZ static void clock_poll(uint32_t now) {
     while (clk_r != clk_w) {
         const uint32_t e = clk_q[clk_r % CLKQ]; clk_r++;
         const unsigned st = e & 255U;
@@ -327,8 +353,27 @@ static void clock_poll(uint32_t now) {
     }
     ms1_clock_lock(&synth, clk_ext && clk.run && ms1_clock_present(&clk, now));
 }
-void ms1_app_poll(uint32_t now) {
+MS1_SZ static void dump_poll(void) {   /* sends the program asked for with command 8: up to 6 chunks of 7 bytes per tick, a failed send is repeated on the next tick */
+    if (dmp_slot >= MS1_SLOTS) return;
+    uint8_t p[MS1_PROG_BYTES];
+    if (ms1_store_read(dmp_slot, p) != 0) { dmp_slot = 255; return; }
+    for (unsigned n = 0; n < 6; ++n) {
+        if (dmp_idx < 37) {
+            uint8_t r[17] = {0xF0, 0x7D, 'M', 'S', '1', 0x4A, dmp_slot, dmp_idx}, h = 0;
+            for (unsigned w = 0; w < 7; ++w) { const unsigned i = dmp_idx * 7u + w; const uint8_t b = i < MS1_PROG_BYTES ? p[i] : 0; h |= (uint8_t)((b >> 7) << w); r[9 + w] = b & 127u; }
+            r[8] = h; r[16] = 0xF7;
+            if (fm1_midi_send_port(dmp_port, r, sizeof r) != 0) return;
+            ++dmp_idx;
+        } else {
+            uint8_t r[9] = {0xF0, 0x7D, 'M', 'S', '1', 0x4B, dmp_slot, 1, 0xF7};
+            if (fm1_midi_send_port(dmp_port, r, sizeof r) == 0) dmp_slot = 255;
+            return;
+        }
+    }
+}
+MS1_SZ void ms1_app_poll(uint32_t now) {
     drain_midi();
+    dump_poll();
     clock_poll(now);
     handle_sysex(now);
     if (pc_pending >= 0) { int s = pc_pending; pc_pending = -1; ms1_app_select((unsigned)s); }
