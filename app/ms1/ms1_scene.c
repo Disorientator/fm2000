@@ -337,22 +337,12 @@ MS1_SZ static void plot_voice1(struct gfx *g, const struct view *v) {   /* gp = 
   else for (int i = 0; i < 4; i++) lane(g, 20 + i * 9, 220 - i * 5, ys[i], 9, C_NUM);
 }
 MS1_SZ static void chevron(struct gfx *g, int tip, int back, int y) { gfx_line(g, (float)tip, (float)y, (float)back, (float)(y - 7), 3.f, C_NUM); gfx_line(g, (float)tip, (float)y, (float)back, (float)(y + 7), 3.f, C_NUM); }   /* an arrow head */
-MS1_SZ static void plot_home(struct gfx *g, const struct view *v) {   /* ftype 0: the scope (112 points across the picture, drawn with plain rectangles: a column per point joined to the last one, no per-pixel maths); 1: the spectrum, 20 bars (80 Hz .. 5 kHz, log) with peak marks */
-  if (v->ftype == 0) {
-    const int cy = GY + GH / 2, amp = HOME_AMP; int py = cy;
-    for (int i = 0; i < 112; i++) {
-      const int y = cy - amp * v->wave[i] / 127, lo = i ? (y < py ? y : py) : y, hi = i ? (y > py ? y : py) : y;
-      gfx_rect(g, GX + 3 + i * (GW - 6) / 111, lo - 1, 2, hi - lo + 3, C_NUM); py = y;
-    }
-    return;
+MS1_SZ static void plot_home(struct gfx *g, const struct view *v) {   /* the scope: 112 points across the picture, drawn with plain rectangles (a column per point joined to the last one, no per-pixel maths) */
+  const int cy = GY + GH / 2, amp = HOME_AMP; int py = cy;
+  for (int i = 0; i < 112; i++) {
+    const int y = cy - amp * v->wave[i] / 127, lo = i ? (y < py ? y : py) : y, hi = i ? (y > py ? y : py) : y;
+    gfx_rect(g, GX + 3 + i * (GW - 6) / 111, lo - 1, 2, hi - lo + 3, C_NUM); py = y;
   }
-  for (int b = 0; b < 20; b++) {
-    const int x = GX + 13 + b * 10, h = v->wave[b], p = v->wave[20 + b];
-    if (h > 0) gfx_rect(g, x, HOME_SPEC_BOT - h, 8, h, C_NUM);
-    if (p > 0) gfx_rect(g, x, HOME_SPEC_BOT - p - 2, 8, 2, C_T2);
-  }
-  static const uint8_t tb[3] = {1, 12, 18}; static const char *const tl[3] = {"100", "1k", "4k"};
-  for (int i = 0; i < 3; i++) gfx_text(g, &gfont_small, GX + 17 + tb[i] * 10, HOME_SPEC_BOT + 2, tl[i], RGB(130, 136, 140), GA_CENTER);
 }
 MS1_SZ static void plot_seq1(struct gfx *g, const struct view *v) {   /* gp = resolution, last step (raw 0..15 = 1..16), type (0 forward, 1 reverse, 2 alt 1, 3 alt 2), key sync: the 16 steps, the last one marked, and the direction */
   const int last = v->gp[1] + 1, ty = v->gp[2]; const float cw = 220.f / 16.f;

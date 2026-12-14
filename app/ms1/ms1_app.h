@@ -11,7 +11,7 @@ FM1_AUDIO_CODE void ms1_app_render(int32_t *out);
 /* Control task. */
 void ms1_app_init(void);                 /* before audio produces sound; safe to call once */
 void ms1_app_poll(uint32_t now_ms);      /* every control tick */
-void ms1_app_tap_enable(int on);   /* HOME screen: switch the audio tap (scope samples and peaks) on or off */
+void ms1_app_tap_enable(int on);   /* HOME screen: switch the audio tap (the scope samples) on or off */
 unsigned ms1_app_tap_get(const int16_t **buf);   /* the ring of 512 mono samples (about 11 kHz): *buf is the ring, the return value the write position (the oldest sample is at that index) */
 void ms1_ui_get_state(uint8_t o[4]);     /* page, timbre, octave, last edit page */
 #ifdef FM1_HOST_TEST

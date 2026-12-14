@@ -38,7 +38,7 @@ struct ms1_fx {
   float ap[2][6], phFbS[2];
   uint32_t rng;                    /* dither state for the 16-bit delay store */
   uint32_t dw; float dCur[2], dTgt[2], dFb, dWet, dDamp[2];
-  uint8_t dHalf, dPhase; float dAcc[2], dPrevT[2], dF2;   /* half-rate mode for long delays; ping-pong gain */
+  uint8_t dHalf, dPhase; float dAcc[2], dPrevT[2];   /* half-rate mode for long delays */
   int16_t *db[2];                  /* delay lines, MS1_DELAY_LEN each */
 };
 #define MS1_FX_BYTES ((unsigned)(2 * MS1_MFX_LEN * 4 + 2 * MS1_DELAY_LEN * 2))

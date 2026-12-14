@@ -11,7 +11,7 @@ B=f("Inter-Bold.otf",22); R=f("Inter-Regular.otf",14); T=f("Inter-Bold.otf",40);
 BG=(17,19,21); PANEL=(30,34,38); LINE=(58,64,70); TXT=(232,236,238); DIM=(140,148,154); CY=(0,230,235); AMB=(255,165,0); GRN=(90,220,120)
 G,S_,B_="GRAPH","SCREEN","BARS"
 cols=[
-("HOME","click","click again, or turn ALGORITHM: next view",False,[("HOME  SCOPE","Time · Gain · Trig · Hold",G),("HOME  SPECTRUM","Range · Slope · Fall · Peak",G)]),
+("HOME","click","the scope",False,[("HOME  SCOPE","Time · Gain · Trig · Hold",G)]),
 ("EDIT","click","click again: next row",False,[
  ("OSC 1","Wave · Ctrl 1 · Ctrl 2 · DWGS",G),("OSC 2","Wave · Mod · Semitone · Tune",G),("MIXER / PORTA","Osc 1 · Osc 2 · Noise · Porta",G),
  ("FILTER","Cutoff · Res · EG Int · Type",G),("KEY / VELOCITY","Filt Key · Filt Vel · Amp Key · Amp Vel",B_),("AMP","Level · Pan · Gate · Distort",G)]),
@@ -59,5 +59,5 @@ for ci,(name,how,sub,hold,pages) in enumerate(cols):
         else: d.rounded_rectangle((x,y+CAP,x+CW,y+CAP+SH),radius=8*K,outline=(36,40,44),width=K)
 ly=Y0+HH+rows*RH+14*K
 d.text((X0,ly),"Amber columns open on a half-second hold, cyan ones on a click.  ALGORITHM steps through the pages of the column you are in (the pattern and song pages use it for other things).  The screens are taken from the firmware's own renderer (factory preset A01, arpeggiator on, three keys held).",font=R,fill=DIM)
-d.text((X0,ly+26*K),"OCT- / OCT+ shift the octave, HOME opens the scope and spectrum (the unit starts there), the filter page is the first one EDIT opens, PLAY/STOP starts the pattern (hold: all notes off).",font=R,fill=DIM)
+d.text((X0,ly+26*K),"OCT- / OCT+ shift the octave, HOME opens the scope (the unit starts there), the filter page is the first one EDIT opens, PLAY/STOP starts the pattern (hold: all notes off).",font=R,fill=DIM)
 im.save(sys.argv[2]); print(im.size)

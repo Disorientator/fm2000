@@ -110,7 +110,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid var(--line);color:v
 <p class="warn"><b>Loud sounds are possible.</b> With high resonance, certain cutoff settings can produce very loud peaks. Turn your volume down before experimenting with cutoff and resonance, and take care with headphones.</p>
 <section class="install">
 <p style="margin:0 0 12px;color:var(--dim)">After installing, load a Korg MS2000/microKORG bank file (<code>.syx</code>) into the 128 program slots and pick programs from the list. A bank of 64 <b>/*MS1_NAME*/ presets</b> (leads, pads, keys, plucks, arps and sequences) is included for the first four banks, A to D. The firmware itself contains no sounds.</p>
-<div class="row"><a href="bank.html"><button type="button" class="primary">Open the bank uploader</button></a> <a href="export.html"><button type="button">Export / share a patch</button></a> <a href="help.html"><button type="button">Help and usage</button></a></div>
+<div class="row"><a href="bank.html"><button type="button" class="primary">Open the bank uploader</button></a> <a href="export.html"><button type="button">Export / share a patch</button></a> <a href="waves.html"><button type="button">DWGS waves (optional)</button></a> <a href="help.html"><button type="button">Help and usage</button></a></div>
 </section>
 
 <footer>

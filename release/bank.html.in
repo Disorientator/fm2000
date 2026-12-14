@@ -25,7 +25,7 @@ progress{width:100%;height:12px;margin:10px 0 4px;accent-color:var(--acc)}
 .bad{color:var(--bad)}.ok{color:var(--ok)}
 footer{margin-top:26px;color:var(--mut);font-size:14px}
 </style></head><body><main>
-<p><a href="./">&larr; Firmware installer</a> &middot; <a href="export.html">Patch export</a></p>
+<p><a href="./">&larr; Firmware installer</a> &middot; <a href="export.html">Patch export</a> &middot; <a href="waves.html">DWGS waves</a></p>
 <h1><span>/*MS1_NAME*/</span> bank uploader</h1>
 <p class="sub">Sends the programs of a Korg MS2000/microKORG bank file (<code>.syx</code>) to an FM-1 running /*MS1_NAME*/, one at a time, and stores each in its slot. You can also load the 64 included <b>/*MS1_NAME*/ presets</b> (leads, pads, keys, plucks, arpeggios and motion sequences), or use your own files. Vocoder programs are not compatible with /*MS1_NAME*/ and will not play correctly. Chrome or Edge, USB connected.</p>
 

@@ -50,7 +50,7 @@ static void pack7(const uint8_t *in, int n, uint8_t *out, int *olen) {
     int o = 0; for (int i = 0; i < n; i += 7) { int m = 0, k = (n - i < 7 ? n - i : 7); out[o] = 0; for (int j = 0; j < k; ++j) { if (in[i + j] & 0x80) m |= 1 << j; out[o + 1 + j] = in[i + j] & 0x7F; } out[o] = (uint8_t)m; o += 1 + k; } *olen = o; }
 
 void groove_show_page(unsigned p);
-static uint8_t sprite[1440 * 1440 * 3];   /* the screens, 6 per row, in page order, then the HOME spectrum */
+static uint8_t sprite[1440 * 1440 * 3];   /* the screens, 6 per row, in page order, */
 static void put_sprite(unsigned page) { for (int y = 0; y < 240; ++y) for (int x = 0; x < 240; ++x) { const uint16_t p = screen[y][x]; uint8_t *o = sprite + (((page / 6) * 240 + y) * 1440 + (page % 6) * 240 + x) * 3;
     o[0] = (uint8_t)(((p >> 11) & 31) * 255 / 31); o[1] = (uint8_t)(((p >> 5) & 63) * 255 / 63); o[2] = (uint8_t)((p & 31) * 255 / 31); } }
 /* Page screenshots for the page map download (release/page-map.png).  Host tool, not part of the test run:
@@ -79,8 +79,7 @@ int main(int argc, char **argv) {
         groove_show_page(p); tick(60); put_sprite(p);
         if (p == 13) { send_note(0, 60); send_note(0, 64); send_note(0, 67); tick(10); }
     }
-    send_note(1, 48); send_note(1, 55); send_note(1, 60);   /* HOME: the scope, then (HOME again) the spectrum, with a chord held */
+    send_note(1, 48); send_note(1, 55); send_note(1, 60);   /* HOME: the scope, with a chord held */
     groove_show_page(33); ctl.buttons = 0; tick(120); put_sprite(33);
-    ctl.buttons |= 1U << 8; tick(5); ctl.buttons = 0; tick(5); tick(120); put_sprite(34);
     send_note(0, 48); send_note(0, 55); send_note(0, 60);
     FILE *of = fopen(argv[3], "wb"); fprintf(of, "P6\n1440 1440\n255\n"); fwrite(sprite, 1, sizeof sprite, of); fclose(of); puts("done"); return 0; }

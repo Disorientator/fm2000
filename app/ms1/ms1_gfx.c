@@ -95,7 +95,7 @@ MS1_SZ void gfx_text(struct gfx *g, const struct gfont *f, int x, int y, const c
   if (y + f->height < g->y0 || y >= g->y0 + g->h) return;
   const unsigned bpp = f->bpp, mask = (1U << bpp) - 1U, mul = 255U / mask;
   for (; *s; s++) { if (*s < 32 || *s > 126) continue;
-    const struct gglyph *gl = &f->g[*s - 32]; const uint8_t *b0 = f->bits;
-    for (int j = 0; j < gl->h; j++) for (int i = 0; i < gl->w; i++) { const unsigned ix = (unsigned)gl->off + (unsigned)(j * gl->w + i), a = (unsigned)((b0[(ix * bpp) >> 3] >> ((ix * bpp) & 7U)) & mask) * mul; if (a) put(g, x + gl->ox + i, y + f->ascent + gl->oy + j, c, a); }
+    const struct gglyph *gl = &f->g[*s - 32]; const unsigned o0 = f->off[*s - 32]; const uint8_t *b0 = f->bits;
+    for (int j = 0; j < gl->h; j++) for (int i = 0; i < gl->w; i++) { const unsigned ix = o0 + (unsigned)(j * gl->w + i), a = (unsigned)((b0[(ix * bpp) >> 3] >> ((ix * bpp) & 7U)) & mask) * mul; if (a) put(g, x + gl->ox + i, y + f->ascent + gl->oy + j, c, a); }
     x += gl->adv; }
 }

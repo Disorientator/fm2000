@@ -142,6 +142,53 @@ MS1_SZ static void sector_flush(int force) {
         (void)fm1_flash_write(base, r, FM1_FLASH_SECTOR_BYTES);
     }
 }
+/* ---- DWGS user waves: records 64 x 256 bytes, 16 to a sector, in the four sectors after the pattern sectors (they share the program sector cache) ---- */
+enum { WAVE_SEC0 = SECTORS + STORE_SECS, WAVE_SECS = MS1_WAVES / PER_SECTOR };
+MS1_SZ int ms1_wave_capacity(void) {
+    const uint32_t have = fm1_flash_size() / FM1_FLASH_SECTOR_BYTES;
+    if (have <= WAVE_SEC0) return 0;
+    const uint32_t sec = have - WAVE_SEC0 > WAVE_SECS ? WAVE_SECS : have - WAVE_SEC0;
+    return (int)(sec * PER_SECTOR);
+}
+MS1_SZ int ms1_wave_read(unsigned n, uint8_t out[MS1_WAVE_PAYLOAD]) {
+    if (n >= MS1_WAVES || (int)n >= ms1_wave_capacity()) return -1;
+    const unsigned sector = WAVE_SEC0 + n / PER_SECTOR, off = (n % PER_SECTOR) * RECORD;
+    uint8_t tmp[RECORD]; const uint8_t *r = tmp;
+    if (cached == (int)sector) r = image + off;   /* a queued write is in the sector cache */
+    else if (fm1_flash_read(sector * FM1_FLASH_SECTOR_BYTES + off, tmp, sizeof tmp) != FM1_FLASH_OK) return -1;
+    if (r[0] != 'M' || r[1] != 'S' || r[2] != '1' || r[3] != 'W' || r[4] != 1 || r[5] != n) return -1;
+    if (((r[254] << 8) | r[255]) != ms1_crc16(r, 254)) return -1;
+    if (r[9] < 1 || r[9] > MS1_WAVE_MAXH) return -1;
+    memcpy(out, r + 8, MS1_WAVE_PAYLOAD);
+    return 0;
+}
+MS1_SZ int ms1_wave_write(unsigned n, const uint8_t in[MS1_WAVE_PAYLOAD]) {
+    if (n >= MS1_WAVES || (int)n >= ms1_wave_capacity() || in[1] < 1 || in[1] > MS1_WAVE_MAXH) return -1;
+    const unsigned sector = WAVE_SEC0 + n / PER_SECTOR;
+    if (dirty && cached != (int)sector && flush()) return -2;
+    if (load(sector)) return -2;
+    uint8_t *r = image + (n % PER_SECTOR) * RECORD;
+    memset(r, 0xFF, RECORD);
+    r[0] = 'M'; r[1] = 'S'; r[2] = '1'; r[3] = 'W'; r[4] = 1; r[5] = (uint8_t)n; r[6] = 0; r[7] = 0;
+    memcpy(r + 8, in, MS1_WAVE_PAYLOAD);
+    const uint16_t crc = ms1_crc16(r, 254); r[254] = (uint8_t)(crc >> 8); r[255] = (uint8_t)crc;
+    dirty = 1; changed_at = fm1_millis();
+    return 0;
+}
+MS1_SZ int ms1_wave_clear(unsigned n) {
+    if (n >= MS1_WAVES || (int)n >= ms1_wave_capacity()) return -1;
+    const unsigned sector = WAVE_SEC0 + n / PER_SECTOR;
+    if (dirty && cached != (int)sector && flush()) return -2;
+    if (load(sector)) return -2;
+    memset(image + (n % PER_SECTOR) * RECORD, 0xFF, RECORD);
+    dirty = 1; changed_at = fm1_millis();
+    return 0;
+}
+MS1_SZ unsigned ms1_wave_count(void) {
+    uint8_t p[MS1_WAVE_PAYLOAD]; unsigned c = 0;
+    for (unsigned n = 0; n < MS1_WAVES; n++) if (ms1_wave_read(n, p) == 0) c++;
+    return c;
+}
 MS1_SZ int ms1_store_poll(uint32_t now, int force) {
     if ((g_dirty || ((p_dirty || s_dirty) && (force || !p_hold))) && !dirty && (force || (uint32_t)(now - g_changed_at) >= 800U)) sector_flush(force);   /* after any pending program write */
     if (!dirty) return 0;

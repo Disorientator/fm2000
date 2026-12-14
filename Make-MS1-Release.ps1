@@ -4,7 +4,7 @@
 #
 # Run from the fm1_open folder after  sdk\Build.ps1 -FirmwareOnly :
 #     .\Make-MS1-Release.ps1                                   (test run with the placeholder name)
-#     .\Make-MS1-Release.ps1 -ProductName 'Name' -Version '1.3.2' -SiteUrl 'https://example.pages.dev'
+#     .\Make-MS1-Release.ps1 -ProductName 'Name' -Version '1.3.3' -SiteUrl 'https://example.pages.dev'
 # Output: build\ms1-release\
 #
 # -SiteUrl is optional.  With it the page links the source archive by its full HTTPS address; without it the
@@ -13,7 +13,7 @@
 [CmdletBinding()]
 param(
     [string]$ProductName = 'FM-2000',
-    [string]$Version = '1.3.2',
+    [string]$Version = '1.3.3',
     [string]$SiteUrl = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -31,7 +31,7 @@ $tpl = Join-Path $PSScriptRoot 'release\flasher.html.in'
 $i18n = Join-Path $PSScriptRoot 'release\ms1_i18n.json'
 $updater = Join-Path $sdk 'WebUpdate.js'
 $stockFile = Join-Path $sdk 'firmware\FM-1_015.fwsc'
-foreach ($p in @($fwFile, (Join-Path $build 'build-identity.json'), $tpl, $i18n, $updater, $stockFile, (Join-Path $root 'LICENSE.md'), (Join-Path $root 'THIRD_PARTY.md'), (Join-Path $root 'release\bank.html.in'), (Join-Path $root 'release\help.html.in'), (Join-Path $root 'release\FM2000-Presets.syx'), (Join-Path $root 'release\export.html.in'), (Join-Path $root 'release\qrcode.js'))) {
+foreach ($p in @($fwFile, (Join-Path $build 'build-identity.json'), $tpl, $i18n, $updater, $stockFile, (Join-Path $root 'LICENSE.md'), (Join-Path $root 'THIRD_PARTY.md'), (Join-Path $root 'release\bank.html.in'), (Join-Path $root 'release\help.html.in'), (Join-Path $root 'release\FM2000-Presets.syx'), (Join-Path $root 'release\export.html.in'), (Join-Path $root 'release\qrcode.js'), (Join-Path $root 'web\waves.html'), (Join-Path $root 'web\wavecap.js'))) {
     if (!(Test-Path -LiteralPath $p)) { throw "Missing: $p  (run sdk\Build.ps1 -FirmwareOnly first; keep the release folder next to this script)" }
 }
 # 1. package description (same fields the SDK page expects; release_version stays in the SDK's Vnn form)
@@ -121,10 +121,12 @@ if ($export -replace [regex]::Escape($qrLib), '' -match '/\*MS1_[A-Z_]+\*/') { t
 $help = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'release\help.html.in')).Replace('/*MS1_NAME*/', [Net.WebUtility]::HtmlEncode($ProductName))
 if ($help -match '/\*MS1_[A-Z_]+\*/') { throw 'Unexpanded placeholder in the help page.' }
 [IO.File]::WriteAllText((Join-Path $out 'help.html'), $help, $utf8)
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'web\waves.html') -Destination (Join-Path $out 'waves.html') -Force
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'web\wavecap.js') -Destination (Join-Path $out 'wavecap.js') -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'release\page-map.png') -Destination (Join-Path $out 'page-map.png') -Force
 # 5. extras for static hosting, checksums
 [IO.File]::WriteAllText((Join-Path $out '_headers'), "/*`n  X-Content-Type-Options: nosniff`n  Referrer-Policy: no-referrer`n/index.html`n  Cache-Control: no-cache`n/`n  Cache-Control: no-cache`n", $utf8)
-$sums = foreach ($f in @('index.html', 'bank.html', 'export.html', 'help.html', 'page-map.png', 'FM2000-Presets.syx', $fwName, "source\$zipName")) { '{0}  {1}' -f (Hash (Join-Path $out $f)), $f.Replace('\', '/') }
+$sums = foreach ($f in @('index.html', 'bank.html', 'export.html', 'help.html', 'waves.html', 'wavecap.js', 'page-map.png', 'FM2000-Presets.syx', $fwName, "source\$zipName")) { '{0}  {1}' -f (Hash (Join-Path $out $f)), $f.Replace('\', '/') }
 [IO.File]::WriteAllText((Join-Path $out 'SHA256SUMS.txt'), (($sums -join "`n") + "`n"), $utf8)
 Write-Host "Release folder: $out"
 Get-ChildItem -LiteralPath $out -Recurse -File | ForEach-Object { Write-Host ('  {0,10:N0}  {1}' -f $_.Length, $_.FullName.Substring($out.Length + 1)) }

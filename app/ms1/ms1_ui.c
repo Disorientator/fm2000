@@ -18,7 +18,7 @@ enum { ROWS = 15, CELL_H = 16 };   /* the screen is sent as 15 bands of 16 rows 
 #define COL_GREEN 0x07E0
 #define COL_GREY 0xAD55
 
-#define MS1_SHOWN_VERSION "1.3.2"
+#define MS1_SHOWN_VERSION "1.3.3"
 static uint16_t dirty_rows;
 static uint8_t splash_on; static uint32_t splash_t0, splash_ms;   /* power-up splash, about 1.5 s; any button or key skips it */
 static uint16_t band[FM1_SCREEN_WIDTH * CELL_H] __attribute__((aligned(32)));
@@ -65,7 +65,7 @@ MS1_SZ static int hbtn_step(struct hbtn *h, unsigned bit, uint32_t buttons, uint
 #define PAGE_SONG 30     /* REC again: the song (a chain of pattern slots with repeats); REC toggles between the pattern and the song */
 #define PAGE_PATH 31     /* hold GLO: the signal path, 31 = audio path, 32 = modulation (ALGORITHM switches) */
 #define NPAGES 34
-#define PAGE_HOME 33   /* HOME: the scope / the spectrum (HOME again or ALGORITHM switches the view) */
+#define PAGE_HOME 33   /* HOME: the scope */
 #define PAGE_NAME 20     /* hold SAVE: program name editor */
 #define PAGE_MANAGE 21   /* hold SAVE: store to / delete / init */
 #define PAGE_GLOBAL 18   /* GLO: MIDI channel, master tune, transpose */
@@ -218,11 +218,10 @@ MS1_SZ static unsigned gfx_dirty(const struct view *a, const struct view *b) {  
         for (unsigned i = 0; i < 4; ++i) if (memcmp(&a->k[i], &b->k[i], sizeof a->k[i])) m |= band_mask(158, 201);
         if (memcmp(a->notice, b->notice, sizeof a->notice)) m |= band_mask(201, 222);
     } else if (a->graph) {
-        unsigned pic = band_mask(52, 158);   /* the picture box; HOME sends only the rows its drawing can touch: the spectrum area, or the span the scope trace covers (old and new) */
-        if (a->graph == 18 && a->ftype == b->ftype) {
-            if (a->ftype) pic = band_mask(HOME_SPEC_TOP, HOME_SPEC_BOT);
-            else { int lo = 127, hi = -127; for (unsigned i = 0; i < 112U; ++i) { const int p = a->wave[i], q = b->wave[i]; if (p < lo) lo = p; if (q < lo) lo = q; if (p > hi) hi = p; if (q > hi) hi = q; }
-                   pic = band_mask(104 - HOME_AMP * hi / 127 - 3, 104 - HOME_AMP * lo / 127 + 5); }
+        unsigned pic = band_mask(52, 158);   /* the picture box; HOME sends only the rows the scope trace covers (old and new) */
+        if (a->graph == 18) {
+            int lo = 127, hi = -127; for (unsigned i = 0; i < 112U; ++i) { const int p = a->wave[i], q = b->wave[i]; if (p < lo) lo = p; if (q < lo) lo = q; if (p > hi) hi = p; if (q > hi) hi = q; }
+            pic = band_mask(104 - HOME_AMP * hi / 127 - 3, 104 - HOME_AMP * lo / 127 + 5);
         }
         if (a->ftype != b->ftype || a->fcut != b->fcut || a->fres != b->fres || a->fegi != b->fegi || memcmp(a->gp, b->gp, sizeof a->gp) || (a->graph == 18 && (memcmp(a->wave, b->wave, sizeof a->wave))) || (a->graph == 12 && (strcmp(a->k[0].text, b->k[0].text) || strcmp(a->k[1].text, b->k[1].text)))) m |= pic;
         for (unsigned i = 0; i < 4; ++i) if (memcmp(&a->k[i], &b->k[i], sizeof a->k[i])) m |= band_mask(158, 201);
@@ -367,51 +366,32 @@ MS1_SZ static void gfx_path(struct view *v, const uint8_t *p, const uint8_t *t) 
         }
     }
 }
-static uint8_t home_view;   /* 0 scope, 1 spectrum */
-static const struct hset { const char *lab; uint8_t n; const char *o[4]; } hsets[2][4] = {   /* the four knobs of each HOME view */
-    {{"Time", 4, {"5ms", "9ms", "19ms", "37ms"}}, {"Gain", 4, {"Auto", "x2", "x4", "x8"}}, {"Trig", 3, {"Rise", "Fall", "Free"}}, {"Hold", 2, {"Off", "On"}}},
-    {{"Range", 3, {"45dB", "60dB", "75dB"}}, {"Slope", 3, {"Flat", "+3dB", "+6dB"}}, {"Fall", 3, {"Fast", "Med", "Slow"}}, {"Peak", 2, {"Off", "On"}}}};
-static uint8_t home_set[2][4] = {{2, 0, 0, 0}, {0, 1, 1, 1}};
+static const struct hset { const char *lab; uint8_t n; const char *o[4]; } hsets[4] = {   /* the four knobs of the HOME scope */
+    {"Time", 4, {"5ms", "9ms", "19ms", "37ms"}}, {"Gain", 4, {"Auto", "x2", "x4", "x8"}}, {"Trig", 3, {"Rise", "Fall", "Free"}}, {"Hold", 2, {"Off", "On"}}};
+static uint8_t home_set[4] = {2, 0, 0, 0};
 MS1_SZ static void home_knob(unsigned i, int steps) {
-    const struct hset *h = &hsets[home_view][i];
-    const int n = (int)home_set[home_view][i] + (steps > 0 ? 1 : -1); home_set[home_view][i] = (uint8_t)(n < 0 ? 0 : n >= h->n ? h->n - 1 : n);
+    const struct hset *h = &hsets[i];
+    const int n = (int)home_set[i] + (steps > 0 ? 1 : -1); home_set[i] = (uint8_t)(n < 0 ? 0 : n >= h->n ? h->n - 1 : n);
 }
-MS1_SZ static void home_fill(struct view *v, uint32_t now) {   /* the HOME screen: the scope samples (from a zero crossing, so a steady note stands still) or the spectrum bars, and the knob texts */
-    static const int16_t gc[20] = {32734, 32715, 32687, 32642, 32574, 32469, 32306, 32054, 31667, 31072, 30159, 28766, 26654, 23485, 18810, 12098, 2885, -8814, -21618, -31369};   /* 2 cos(2 pi f / 11030) in Q14, for f = 80 Hz .. 5 kHz in 19 equal ratio steps */
-    static int16_t last_wave[112], cur[20], pkv[20]; static uint32_t last_t, pk_t[20];
-    const uint8_t *st = home_set[home_view]; const int16_t *rb; const unsigned pos = ms1_app_tap_get(&rb);
+MS1_SZ static void home_fill(struct view *v) {   /* the HOME screen: the scope samples (from a zero crossing, so a steady note stands still) and the knob texts */
+    static int16_t last_wave[112];
+    const uint8_t *st = home_set; const int16_t *rb; const unsigned pos = ms1_app_tap_get(&rb);
 #define TB(i) rb[(pos + (i)) & 511U]
     for (unsigned i = 0; i < 4; ++i) {
-        const struct hset *h = &hsets[home_view][i]; struct knobview *k = &v->k[i];
+        const struct hset *h = &hsets[i]; struct knobview *k = &v->k[i];
         k->label = h->lab; k->is_name = 1; strcpy(k->text, h->o[st[i]]); k->v = h->n > 1 ? (float)st[i] / (float)(h->n - 1) : 0.f;
     }
-    if (!home_view) {
-        if (st[3]) { memcpy(v->wave, last_wave, sizeof last_wave); return; }   /* hold: the picture stays */
-        const unsigned t = st[0], dec = t ? 1U << (t - 1U) : 1U, need = t ? 112U * dec : 57U, lim = 512U - need - 1U;
-        unsigned s = 0; if (st[2] != 2) for (unsigned i = 1; i < lim; ++i) if (st[2] ? (TB(i - 1) >= 0 && TB(i) < 0) : (TB(i - 1) < 0 && TB(i) >= 0)) { s = i; break; }
-        int16_t w[112];
-        for (unsigned i = 0; i < 112U; ++i) {
-            if (!t) w[i] = (int16_t)((TB(s + i / 2U) + TB(s + (i + 1U) / 2U)) / 2);
-            else { int a = 0; for (unsigned j = 0; j < dec; ++j) a += TB(s + dec * i + j); w[i] = (int16_t)(a / (int)dec); }
-        }
-        int m = st[1] ? 32768 >> st[1] : 1500;
-        if (!st[1]) for (unsigned i = 0; i < 112U; ++i) { const int a = w[i] < 0 ? -w[i] : w[i]; if (a > m) m = a; }   /* auto: scaled to the loudest sample, quiet signals are not magnified beyond 1500 of 32768 */
-        for (unsigned i = 0; i < 112U; ++i) { const int x = w[i] * 110 / m; last_wave[i] = v->wave[i] = (int8_t)(x > 127 ? 127 : x < -127 ? -127 : x); }
-        return;
+    if (st[3]) { memcpy(v->wave, last_wave, sizeof last_wave); return; }   /* hold: the picture stays */
+    const unsigned t = st[0], dec = t ? 1U << (t - 1U) : 1U, need = t ? 112U * dec : 57U, lim = 512U - need - 1U;
+    unsigned s = 0; if (st[2] != 2) for (unsigned i = 1; i < lim; ++i) if (st[2] ? (TB(i - 1) >= 0 && TB(i) < 0) : (TB(i - 1) < 0 && TB(i) >= 0)) { s = i; break; }
+    int16_t w[112];
+    for (unsigned i = 0; i < 112U; ++i) {
+        if (!t) w[i] = (int16_t)((TB(s + i / 2U) + TB(s + (i + 1U) / 2U)) / 2);
+        else { int a = 0; for (unsigned j = 0; j < dec; ++j) a += TB(s + dec * i + j); w[i] = (int16_t)(a / (int)dec); }
     }
-    /* spectrum: one Goertzel filter per bar over the last 512 samples; the power's log2 (3 dB per step) sets the height */
-    static const uint16_t fall_px[3] = {500, 200, 80};   /* px per second */
-    const int units = 15 + 5 * (int)st[0], tilt = 5 * (int)st[1]; const uint32_t dt = now - last_t > 200U ? 200U : now - last_t; last_t = now;
-    for (unsigned b = 0; b < 20U; ++b) {
-        int32_t s1 = 0, s2 = 0; const int32_t c = gc[b];
-        for (unsigned n = 0; n < 512U; ++n) { const int32_t s0 = (TB(n) >> 4) + (int32_t)(((int64_t)c * s1) >> 14) - s2; s2 = s1; s1 = s0; }
-        uint64_t p = (uint64_t)((int64_t)s1 * s1 + (int64_t)s2 * s2 - (((int64_t)c * s1) >> 14) * s2);
-        int lg = -1; while (p) { p >>= 1; ++lg; }                                   /* log2 of the power: 3 dB per step; a full-scale sine is about 38 */
-        int h = (lg - (38 - units) + (int)b * tilt / 16) * 60 / units; h = (h < 0 ? 0 : h > 60 ? 60 : h) * 16;   /* 1/16 px */
-        if (h >= cur[b]) cur[b] = (int16_t)h; else { const int d = (int)(dt * fall_px[st[2]] * 16U / 1000U); cur[b] = (int16_t)(cur[b] - d > h ? cur[b] - d : h); }
-        if (cur[b] >= pkv[b]) { pkv[b] = cur[b]; pk_t[b] = now; } else if ((uint32_t)(now - pk_t[b]) > 700U) { const int d = (int)(dt * 120U * 16U / 1000U); pkv[b] = (int16_t)(pkv[b] - d > cur[b] ? pkv[b] - d : cur[b]); }
-        v->wave[b] = (int8_t)(cur[b] >> 4); v->wave[20 + b] = st[3] ? (int8_t)(pkv[b] >> 4) : 0;
-    }
+    int m = st[1] ? 32768 >> st[1] : 1500;
+    if (!st[1]) for (unsigned i = 0; i < 112U; ++i) { const int a = w[i] < 0 ? -w[i] : w[i]; if (a > m) m = a; }   /* auto: scaled to the loudest sample, quiet signals are not magnified beyond 1500 of 32768 */
+    for (unsigned i = 0; i < 112U; ++i) { const int x = w[i] * 110 / m; last_wave[i] = v->wave[i] = (int8_t)(x > 127 ? 127 : x < -127 ? -127 : x); }
 #undef TB
 }
 MS1_SZ static void gfx_build(struct view *v, const uint8_t *p, const uint8_t *t, const char *sn, uint32_t now) {
@@ -430,9 +410,9 @@ MS1_SZ static void gfx_build(struct view *v, const uint8_t *p, const uint8_t *t,
       else if (page_i == 8 || page_i == 9) v->gp[2] = (int)page_i - 8;
       else if (page_i == 13) v->ftype = (int)ms1_app_arp_held();   /* ARP 1/2: the held keys shape the pattern */
       else if (page_i == 1) v->ftype = t[7] & 7;
-      else if (page_i == PAGE_HOME) { v->graph = 18; v->ftype = home_view; } }   /* OSC 2: the OSC 1 wave rides along for the ring modulation drawing */
+      else if (page_i == PAGE_HOME) v->graph = 18; }   /* OSC 2: the OSC 1 wave rides along for the ring modulation drawing */
     if (page_i <= 12) last_edit = (uint8_t)page_i; else if (page_i >= PAGE_VPATCH && page_i < PAGE_VPATCH + 4) last_edit = 13;
-    if (page_i == PAGE_HOME) { home_fill(v, now); strcpy(v->title, home_view ? "SPECTRUM" : "SCOPE"); }
+    if (page_i == PAGE_HOME) { home_fill(v); strcpy(v->title, "SCOPE"); }
     if (page_i >= PAGE_PATH && page_i < PAGE_HOME) { gfx_path(v, p, t); return; }
     if ((page_i >= PAGE_STEPS && page_i <= PAGE_MANAGE) || page_i == PAGE_PAT || page_i == PAGE_SONG) { gfx_custom(v, p, t, now); return; }
     static const char *const labs[34][4] = {
@@ -644,7 +624,7 @@ MS1_SZ void groove_screen_control(void) {
             }
         }
     }
-    if (pressed & (1U << 8)) { if (page_i == PAGE_HOME) home_view ^= 1U; page_i = PAGE_HOME; state_dirty = 1; }   /* HOME: the scope; again: the spectrum */
+    if (pressed & (1U << 8)) { page_i = PAGE_HOME; state_dirty = 1; }   /* HOME: the scope */
     {   /* SAVE: a short press (on release) stores the program, asking for a second press; holding it 0.5 s opens the program pages (name, store to / delete / init) */
         static struct hbtn hb; const int r = hbtn_step(&hb, 9, c.buttons, pressed, prev_buttons, now);
         if (r == 1) {
@@ -716,7 +696,6 @@ MS1_SZ void groove_screen_control(void) {
     if (c.encoders[1] && page_i == PAGE_PAT) {   /* ALGORITHM on the pattern page (a group of one page): nudges the note on the cursor step, 1/8 step per click, up to half a step early / late */
         struct ms1_pat *pt = ms1_app_pat(); int8_t *o = &pt->off[sel_pat & 63];
         if (pt->note[sel_pat & 63]) { const int n = *o + c.encoders[1]; *o = (int8_t)(n < -4 ? -4 : n > 4 ? 4 : n); pat_hold = now + 3000U; state_dirty = 1; }
-    } else if (c.encoders[1] && page_i == PAGE_HOME) { home_view ^= 1U; state_dirty = 1;   /* ALGORITHM on HOME: the other view */
     } else if (c.encoders[1]) {   /* ALGORITHM: steps through the pages of the current group only (EDIT, ENV, LFO, FX, ARP, SEQ, GLO, SAVE, VOICE) */
         unsigned first, count; page_group(page_i, &first, &count);
         int pg = (int)(page_i - first) + (c.encoders[1] > 0 ? 1 : -1);
@@ -832,7 +811,7 @@ MS1_SZ void groove_screen_control(void) {
     }
     if (armed_until && (int32_t)(armed_until - now) <= 0) { armed_until = 0; state_dirty = 1; }
     { ms1_app_tap_enable(page_i == PAGE_HOME);
-      if (page_i == PAGE_HOME) state_dirty = 1; }   /* HOME: the scope / spectrum are rebuilt every control pass (a frame is only started when the last one is complete, and only the bands that changed are sent) */
+      if (page_i == PAGE_HOME) state_dirty = 1; }   /* HOME: the scope is rebuilt every control pass (a frame is only started when the last one is complete, and only the bands that changed are sent) */
     if (tflash_on && (int32_t)(now - tflash_t - 2000U) >= 0) { tflash_on = 0; state_dirty = 1; }
     const char *shown_notice = ms1_app_notice(now);
     if (shown_notice != last_notice) { last_notice = shown_notice; state_dirty = 1; }

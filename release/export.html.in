@@ -27,7 +27,7 @@ progress{width:100%;height:12px;margin:10px 0 4px;accent-color:var(--acc)}
 code,.mono{font-family:ui-monospace,Consolas,monospace}input[type=text]{font:12px ui-monospace,Consolas,monospace;color:var(--fg);background:#0e1519;border:1px solid var(--line);border-radius:8px;padding:7px 9px;width:100%}
 footer{margin-top:26px;color:var(--mut);font-size:14px}
 </style></head><body><main>
-<p><a href="./">&larr; Firmware installer</a> &middot; <a href="bank.html">Bank uploader</a></p>
+<p><a href="./">&larr; Firmware installer</a> &middot; <a href="bank.html">Bank uploader</a> &middot; <a href="waves.html">DWGS waves</a></p>
 <h1><span>/*MS1_NAME*/</span> patch export</h1>
 <p class="sub">Turn the program you are playing into a <code>.syx</code> file (loads on a Korg MS2000/microKORG or another /*MS1_NAME*/), a QR code, or a share link. Nothing is uploaded: the patch lives inside the link itself.</p>
 

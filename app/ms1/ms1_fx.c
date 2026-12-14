@@ -80,7 +80,7 @@ MS1_AUDIO_CODE void ms1_fx_set(struct ms1_fx *f, const struct ms1_fxparam *p, ui
   f->dlyOn = p->dlyDepth > 0;
   float sec; int seg = 0; while (seg < 7 && (float)p->dlyDepth >= kDlyV[seg + 1]) seg++;
   { const float fr = ((float)p->dlyDepth - kDlyV[seg]) / (kDlyV[seg + 1] - kDlyV[seg]);
-    f->dFb = kDlyF[seg] + (kDlyF[seg + 1] - kDlyF[seg]) * fr; f->dWet = f->dFb; f->dF2 = f->dFb * f->dFb; }
+    f->dFb = kDlyF[seg] + (kDlyF[seg + 1] - kDlyF[seg]) * fr; f->dWet = f->dFb; }
   if (p->dlySync) sec = kSyncFrac[p->dlyBase] * 240.f / (float)f->tempo;
   else {
     seg = 0; while (seg < 7 && (float)p->dlyTime >= kDlyV[seg + 1]) seg++;
@@ -160,7 +160,7 @@ static MS1_AUDIO_CODE void mod_fx(struct ms1_fx *f, float *L, float *R, int n) {
   }
 }
 static MS1_AUDIO_CODE void delay_fx(struct ms1_fx *f, float *L, float *R, int n) {
-  const float fb = f->dFb, wet = f->dWet, f2 = f->dF2, damp = f->cal.dlyDamp; const int typ = f->p.dlyType; const uint8_t half = f->dHalf;
+  const float fb = f->dFb, wet = f->dWet, damp = f->cal.dlyDamp; const int typ = f->p.dlyType; const uint8_t half = f->dHalf;
   for (int i = 0; i < n; i++) {
     f->dCur[0] += (f->dTgt[0] - f->dCur[0]) * 0.0006f; f->dCur[1] += (f->dTgt[1] - f->dCur[1]) * 0.0006f;
     if (half && !f->dPhase) { f->dAcc[0] = L[i]; f->dAcc[1] = R[i]; f->dPhase = 1;   /* first sample of a pair: hold the last echo output */
@@ -175,9 +175,9 @@ static MS1_AUDIO_CODE void delay_fx(struct ms1_fx *f, float *L, float *R, int n)
       f->dDamp[ch] += (t[ch] - f->dDamp[ch]) * (1.f - damp); t[ch] = f->dDamp[ch];
     }
     float wl, wr, oL, oR;
-    if (typ == 1) { wl = 0.5f * (xl + xr) + fb * t[1]; wr = fb * t[0]; oL = wet * t[0]; oR = wet * t[1]; }
-    else if (typ == 2) { /* L/R: ping-pong, first echo on the right at T, then left at 2T, each pair of hops costs F^2 */
-      wl = 0.5f * (xl + xr) + t[1]; wr = f2 * t[0]; oL = t[1]; oR = f2 * t[0]; }
+    if (typ == 1) { /* cross: each channel's echo feeds the other (a centred source then sounds like type 0) */ wl = xl + fb * t[1]; wr = xr + fb * t[0]; oL = wet * t[0]; oR = wet * t[1]; }
+    else if (typ == 2) { /* L/R: ping-pong, first echo on the left at T, then right at 2T, each hop costs F (as measured in the MS2000's DSP) */
+      wl = 0.5f * (xl + xr) + fb * t[1]; wr = fb * t[0]; oL = wet * t[0]; oR = wet * t[1]; }
     else { wl = xl + fb * t[0]; wr = xr + fb * t[1]; oL = wet * t[0]; oR = wet * t[1]; }
     { /* round with triangular dither: the 16-bit store otherwise turns quiet echo tails into grainy quantisation noise */
       uint32_t r = f->rng; r ^= r << 13; r ^= r >> 17; r ^= r << 5; f->rng = r;

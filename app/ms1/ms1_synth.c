@@ -52,9 +52,9 @@ void ms1_calib_defaults(struct ms1_calib *c) {
     0.7271f,
     { 0.5656f, 0.8396f, 0.8587f, 0.9999f, 1.f, 1.f }, { 1.336f, 1.3678f, 3.5081f, 9.4944f, 14.f, 20.f }, { -9.0826f, -4.3611f, 2.3326f, 2.382f, 2.382f, 2.382f },   /* BPF M, Q, G (res 110/127 provisional) */
     { 0.7036f, 0.7348f, 0.7502f, 0.9927f, 1.f, 1.f }, { 0.4551f, 0.8628f, 0.8629f, 0.8688f, 2.f, 4.f }, { -8.475f, -8.0818f, -5.6419f, -8.4861f, -8.4861f, -8.4861f },
-    60.f, /* kbdPivot: MIDI note at which cutoff key tracking is neutral */
+    60.f, /* kbdPivot: SOUNDING pitch (played note + timbre transpose) at which cutoff key tracking is neutral; measured on the MS2000: transpose moves the filter by the same slope as the played note */
     0.f, /* lkSlope: extra LPF24 cutoff octaves at the peak of the low-resonance bump (knob 40) */
-    1.692f /* kbdPow: filter key-tracking amount law, (|amount|/63)^kbdPow */,
+    1.692f /* kbdPow: no longer used by the filter (see kbd_law); kept so the calibration table layout does not change */,
     0.f /* l24LoK: extra LPF24 ladder feedback at knob 0, fading out by knob 32 */, 0.f /* l24LoDb: LPF24 passband level lift, dB at knob 0 */,
     1.f /* ampSusPow: amp EG sustain level law, level = (sustain/127)^ampSusPow before the squaring */,
     1.3f /* mixPow: oscillator mixer law, level = (mix/127)^mixPow (measured on the MS2000) */, -3.f /* sqrGainDb: square/pulse level against saw */, 2.5f /* triGainDb: triangle level against saw */,
@@ -139,6 +139,8 @@ static MS1_AUDIO_CODE float cut_hz(float c) {
   return kh[i] * ms1_powf(kh[i + 1] / kh[i], t);
 }
 static MS1_AUDIO_CODE float soft_cap(float f, float cap) { if (cap <= 0.f) return f; const float a = f / cap, a2 = a * a; return f / ms1_powf(1.f + a2 * a2, 0.25f); }   /* (f^-4 + cap^-4)^(-1/4) */
+/* filter key-tracking amount, measured on the MS2000 with a self-oscillating filter (slope in octaves per octave of pitch: 8->.17 16->.33 24->.50 32->.67 36->.75 44->.92 48->1.00 56->1.53 63->2.00): linear k/48 up to 48, steeper above; returned relative to the value at 63 */
+static MS1_AUDIO_CODE float kbd_law(float a) { float x = (a < 0.f ? -a : a); x = x > 63.f ? 63.f : x; const float g = x <= 48.f ? x * (1.f / 96.f) : 0.5f + (x - 48.f) * (1.f / 30.f); return a < 0.f ? -g : g; }
 static MS1_AUDIO_CODE float kbd_amt(float a, float p) { float x = (a < 0.f ? -a : a) * (1.f / 63.f); x = x > 1.f ? 1.f : x; x = ms1_powf(x, p); return a < 0.f ? -x : x; }
 /* triangular bump over cutoff knob 12..64 (peak at 40): the real LPF24 opens faster than the pole-frequency curve in this range at low resonance */
 static MS1_AUDIO_CODE float hump_low(float x) {
@@ -247,14 +249,57 @@ static void build_dwgs(int n, int16_t tab16[MS1_DWGS_LEN]) {
   float pk = 1e-6f; for (int i = 0; i < MS1_DWGS_LEN; i++) pk = ms1_maxf(pk, ms1_absf(tab[i]));
   for (int i = 0; i < MS1_DWGS_LEN; i++) tab16[i] = (int16_t)(tab[i] / pk * 32000.f);
 }
-void ms1_dwgs_preview(int n, int16_t tab16[MS1_DWGS_LEN]) { build_dwgs(n, tab16); }   /* the OSC 1 graph draws the same table the audio uses */
+int (*ms1_wave_hook)(unsigned n, uint8_t *payload) = 0;
+#if MS1_USER_WAVES
+/* An uploaded wave (harmonic amplitudes and phases measured from the owner's own unit): inverse transform by phasor rotation, peak-normalised like the placeholders.
+ * *gain gets the linear level that puts its RMS where a saw of the same measured level would be.  Returns 0 when there is no stored wave n. */
+static int build_user(int n, int16_t tab16[MS1_DWGS_LEN], float *gain, uint8_t *two) {
+  uint8_t pl[MS1_WAVE_PAYLOAD];
+  if (!ms1_wave_hook || n < 0 || n > 63 || ms1_wave_hook((unsigned)n, pl) != 0) return 0;
+  const int nh = pl[1];
+  if (nh < 1 || nh > MS1_WAVE_MAXH) return 0;
+  float tab[MS1_DWGS_LEN];
+  for (int i = 0; i < MS1_DWGS_LEN; i++) tab[i] = 0.f;
+  for (int k = 1; k <= nh; k++) {
+    const int code = pl[1 + k];
+    if (!code) continue;
+    const float a = ms1_exp2f((float)(code - 255) * (0.4f / 6.0206f));
+    const float ph = (float)pl[1 + MS1_WAVE_MAXH + k] * (2.f * MS1_PI / 256.f), dl = 2.f * MS1_PI * (float)k / (float)MS1_DWGS_LEN;
+    const float c = ms1_cosf(dl), sn = ms1_sinf(dl);
+    float x = ms1_sinf(ph), y = ms1_cosf(ph);
+    for (int i = 0; i < MS1_DWGS_LEN; i++) { tab[i] += a * x; const float xn = x * c + y * sn; y = y * c - x * sn; x = xn; }
+  }
+  float pk = 0.f; for (int i = 0; i < MS1_DWGS_LEN; i++) pk = ms1_maxf(pk, ms1_absf(tab[i]));
+  if (pk < 1e-6f) return 0;
+  float e = 0.f;
+  for (int i = 0; i < MS1_DWGS_LEN; i++) { tab16[i] = (int16_t)(tab[i] / pk * 32000.f); const float q = (float)tab16[i] * (1.f / 32768.f); e += q * q; }
+  const float rms = ms1_powf(e * (1.f / (float)MS1_DWGS_LEN), 0.5f);
+  if (rms < 1e-4f) return 0;
+  float g = ms1_powf(10.f, (float)(int8_t)pl[0] * (0.25f / 20.f)) * 0.57735f / rms;   /* a saw 2*ph-1 has an RMS of 1/sqrt(3) */
+  *gain = ms1_clampf(g, 0.05f, 20.f);
+  *two = (uint8_t)(pl[MS1_WAVE_PAYLOAD - 1] & 1u);   /* 1: the table holds two cycles of the note (partials at half-integer multiples) */
+  return 1;
+}
+#endif
+void ms1_dwgs_preview(int n, int16_t tab16[MS1_DWGS_LEN]) {
+#if MS1_USER_WAVES
+  float g; uint8_t two; if (build_user(n, tab16, &g, &two)) return;
+#endif
+  build_dwgs(n, tab16);
+}   /* the OSC 1 graph draws the same table the audio uses */
 static int stage_from_raw(struct ms1_synth *s, int full) {
   struct ms1_staged *st = &s->stage;
   ms1_decode_program(s->ctlRaw, &st->prog);
   if (st->prog.voiceMode == 3) return -1;
   for (int i = 0; i < 2; i++) {
     build_cache(&s->cal, &st->prog.t[i], &st->tc[i]);
+#if MS1_USER_WAVES
+    { const int dw = st->prog.t[i].dwgs & 63; float g = 1.f; uint8_t two = 0;
+      if (st->prog.t[i].osc1Wave == 5 && build_user(dw, st->dwgs[i], &g, &two)) { s->dwgsG[dw] = g; s->dwgsUser[dw] = 1; s->dwgsTwo[dw] = two; }
+      else { if (st->prog.t[i].osc1Wave == 5) s->dwgsUser[dw] = 0, s->dwgsTwo[dw] = 0; build_dwgs(st->prog.t[i].osc1Wave == 5 ? st->prog.t[i].dwgs : 0, st->dwgs[i]); } }
+#else
     build_dwgs(st->prog.t[i].osc1Wave == 5 ? st->prog.t[i].dwgs : 0, st->dwgs[i]);
+#endif
   }
   st->full = (uint8_t)full;
   MS1_STORE(s->stageReady, 1);
@@ -321,7 +366,16 @@ __attribute__((unused)) static MS1_AUDIO_CODE float map_time(float v, float tmin
  * on its way to the amplifier, so sustain S gives (S/127)^2 and a linear ramp / (1-x)^2 decay look like x^2 / (1-x)^4. */
 static const float kEgV[9] MS1_AUDIO_DATA = { 0.f, 16.f, 32.f, 48.f, 64.f, 80.f, 96.f, 112.f, 127.f };
 static const float kEgAtk[9] MS1_AUDIO_DATA = { 0.02f, 0.06f, 0.14f, 0.32f, 0.60f, 0.84f, 1.13f, 3.8f, 9.4f };
-static const float kEgDec[9] MS1_AUDIO_DATA = { 0.05f, 0.097f, 0.22f, 0.44f, 0.80f, 1.17f, 1.51f, 4.9f, 30.f };
+/* Decay / release time, measured on the MS2000 (the emulator's EG agrees with the hardware at every knot of the old 9-point table): flat from 96 to about 102, then steeply
+ * up.  A geometric interpolation between 96 and 112 was up to 30 % too long in between, so this table has a knot every 2 to 4 steps from 96 up.  Below 96 it is the old table. */
+#define KDEC_N 19
+static const float kDecV[KDEC_N] MS1_AUDIO_DATA = { 0.f, 16.f, 32.f, 48.f, 64.f, 80.f, 96.f, 98.f, 100.f, 102.f, 104.f, 106.f, 108.f, 110.f, 112.f, 114.f, 118.f, 122.f, 127.f };
+static const float kDecT[KDEC_N] MS1_AUDIO_DATA = { 0.05f, 0.097f, 0.22f, 0.44f, 0.80f, 1.17f, 1.51f, 1.55f, 1.59f, 1.63f, 1.90f, 2.52f, 3.25f, 3.85f, 4.9f, 5.93f, 8.7f, 12.6f, 30.f };
+static MS1_AUDIO_CODE float tab_time_dec(float v) {
+  int i = 0; while (i < KDEC_N - 2 && v >= kDecV[i + 1]) i++;
+  float f = (v - kDecV[i]) / (kDecV[i + 1] - kDecV[i]); f = f < 0.f ? 0.f : f > 1.f ? 1.f : f;
+  return kDecT[i] * ms1_powf(kDecT[i + 1] / kDecT[i], f);
+}
 static MS1_AUDIO_CODE float tab_time(const float *t, float v) {
   int i = 0; while (i < 7 && v >= kEgV[i + 1]) i++;
   float f = (v - kEgV[i]) / (kEgV[i + 1] - kEgV[i]); f = f < 0.f ? 0.f : f > 1.f ? 1.f : f;
@@ -338,10 +392,10 @@ static MS1_AUDIO_CODE float env_tick(struct ms1_env *e, const struct ms1_eg *p, 
         if (x >= 1.f) { e->v = 1.f; e->st = E_DEC; e->t = 0.f; } else e->v = ms1_powf(x, 0.6f);
       } else { e->v += dt / (tab_time(kEgAtk, p->a) * c->eg1T); if (e->v >= 1.f) { e->v = 1.f; e->st = E_DEC; e->t = 0.f; } }
       break;
-    case E_DEC: { float sus = amp ? ms1_powf(p->s / 127.f, c->ampSusPow) : p->s / 127.f; e->t += dt; float x = e->t / (tab_time(kEgDec, p->d) * (amp ? 1.f : c->eg1T));
+    case E_DEC: { float sus = amp ? ms1_powf(p->s / 127.f, c->ampSusPow) : p->s / 127.f; e->t += dt; float x = e->t / (tab_time_dec((float)p->d) * (amp ? 1.f : c->eg1T));
       if (x >= 1.f) { e->v = sus; e->st = E_SUS; } else e->v = sus + (1.f - sus) * ms1_powf(1.f - x, shape); } break;
     case E_SUS: e->v = amp ? ms1_powf(p->s / 127.f, c->ampSusPow) : p->s / 127.f; break;
-    case E_REL: { e->t += dt; float x = e->t / (tab_time(kEgDec, p->r) * (amp ? 1.f : c->eg1T));
+    case E_REL: { e->t += dt; float x = e->t / (tab_time_dec((float)p->r) * (amp ? 1.f : c->eg1T));
       if (x >= 1.f) { e->v = 0.f; e->st = E_IDLE; } else e->v = e->v0 * ms1_powf(1.f - x, shape); } break;
     default: e->v = 0.f;
   }
@@ -667,10 +721,10 @@ static MS1_AUDIO_CODE void render_voice(struct ms1_synth *S, struct ms1_voice *v
     float sh = ms1_exp2f((c1 - 64.f) / 64.f);
     fg0 = ms1_tanf(MS1_PI * ms1_clampf(700.f * sh, 50.f, nyq) * inv_sr); fg1 = ms1_tanf(MS1_PI * ms1_clampf(1500.f * sh, 50.f, nyq) * inv_sr);
   }
-  const float l1 = ms1_powf(tp->mixO1 / 127.f, cal->mixPow) * (tp->osc1Wave == 5 ? db2lin(dwgs_gain_db(tp->dwgs)) : wave_gain(cal, tp->osc1Wave)), l2 = ms1_powf(tp->mixO2 / 127.f, cal->mixPow) * wave_gain(cal, tp->osc2Wave), lnNow = ms1_clampf(tp->mixNoise / 127.f + m[3], 0.f, 2.f);
+  const float l1 = ms1_powf(tp->mixO1 / 127.f, cal->mixPow) * (tp->osc1Wave == 5 ? (S->dwgsUser[tp->dwgs & 63] ? S->dwgsG[tp->dwgs & 63] : db2lin(dwgs_gain_db(tp->dwgs))) : wave_gain(cal, tp->osc1Wave)), l2 = ms1_powf(tp->mixO2 / 127.f, cal->mixPow) * wave_gain(cal, tp->osc2Wave), lnNow = ms1_clampf(tp->mixNoise / 127.f + m[3], 0.f, 2.f);
   const int ring = tp->osc2Mod & 1, sync = tp->osc2Mod & 2;
   float oct = tp->fCut / 127.f * cal->cutoffOctMax + eg1 * ((tp->fEgInt < 0 ? -1.f : 1.f) * ms1_powf((float)(tp->fEgInt < 0 ? -tp->fEgInt : tp->fEgInt) / 63.f, cal->egIntPow)) * cal->egCutoffOct * ms1_maxf(0.15f, 1.f - cal->egHead * (float)tp->fCut * (1.f / 127.f))
-            + kbd_amt((float)tp->fKbd, cal->kbdPow) * ((float)v->note - cal->kbdPivot) / 12.f * cal->kbdTrackOct
+            + kbd_law((float)tp->fKbd) * ((float)v->note + (float)tp->transpose - cal->kbdPivot) / 12.f * cal->kbdTrackOct
             + (tp->fVel < 0 ? -1.f : 1.f) * ms1_powf((float)(tp->fVel < 0 ? -tp->fVel : tp->fVel) * (1.f / 63.f), 0.55f) * (1.f - ms1_exp2f(-vel * 127.f * (1.f / 29.f) * 1.4427f)) * cal->velCutoffOct * (tp->fType == 1 ? 0.85f : 1.f) + m[4] * cal->patchCutoffOct;
   float fc = ms1_clampf(cal->cutoffMinHz * ms1_exp2f(oct), 20.f, nyq);
   float gA = 0, gB = 0, gS = 0, hrNow = 1.f, soInc = 0.f, soAmp = 0.f;
@@ -679,7 +733,7 @@ static MS1_AUDIO_CODE void render_voice(struct ms1_synth *S, struct ms1_voice *v
     float modOct = oct - tp->fCut / 127.f * cal->cutoffOctMax;
     const float fRaw = cut_hz((float)tp->fCut) * ms1_exp2f(modOct + cal->lkSlope * tc->wLow * hump_low((float)tp->fCut)) * cal->lkFc * tc->lm;
     hrNow = db2lin(-hires_att_db(fRaw, (float)tp->fRes));
-    if (tp->fRes >= 123) { const float kbOct = kbd_amt((float)tp->fKbd, cal->kbdPow) * ((float)v->note - cal->kbdPivot) / 12.f * cal->kbdTrackOct; const float fo = ms1_clampf(cut_hz((float)tp->fCut) * ms1_exp2f(modOct - SO_KBD_FIX * kbOct - SO_OFFS_OCT), 20.f, 0.45f * sr); soInc = fo * inv_sr; const float w = ((float)tp->fRes - 122.f) * (1.f / 5.f); soAmp = db2lin(selfosc_db(fo)) * 1.4142f * w * w; }
+    if (tp->fRes >= 123) { const float kbOct = kbd_law((float)tp->fKbd) * ((float)v->note + (float)tp->transpose - cal->kbdPivot) / 12.f * cal->kbdTrackOct; const float fo = ms1_clampf(cut_hz((float)tp->fCut) * ms1_exp2f(modOct - SO_KBD_FIX * kbOct - SO_OFFS_OCT), 20.f, 0.45f * sr); soInc = fo * inv_sr; const float w = ((float)tp->fRes - 122.f) * (1.f / 5.f); soAmp = db2lin(selfosc_db(fo)) * 1.4142f * w * w; }
     gA = ms1_tanf(MS1_PI * ms1_clampf(soft_cap(fRaw, cal->cutSoft24), 20.f, ms1_minf(nyq, cal->cutCapHz)) * inv_sr); gB = gA;
   }
   else if (tp->fType >= 1) gS = ms1_tanf(MS1_PI * ms1_clampf((tp->fType == 1 ? soft_cap(cut_hz((float)tp->fCut) * ms1_exp2f(oct - tp->fCut / 127.f * cal->cutoffOctMax + cal->l12Oct * ms1_clampf(((float)tp->fCut - 28.f) * (1.f / 36.f), 0.f, 1.f)) * tc->mulS, cal->cutSoft12) : cut_hz((float)tp->fCut) * ms1_exp2f(oct - tp->fCut / 127.f * cal->cutoffOctMax + cal->l12Oct * ms1_clampf(((float)tp->fCut - 28.f) * (1.f / 36.f), 0.f, 1.f)) * tc->mulS), 20.f, ms1_minf(nyq, cal->cutCapHz)) * inv_sr);
@@ -693,7 +747,7 @@ static MS1_AUDIO_CODE void render_voice(struct ms1_synth *S, struct ms1_voice *v
   v->gateEnv += ((v->gated ? 1.f : 0.f) - v->gateEnv) * (1.f - ms1_expf(-dt / 0.003f));
   float env = tp->ampGate ? v->gateEnv : eg2 * eg2;
   float vg = amp_vel_gain((float)tp->ampVel, vel);
-  float kg = db2lin(0.55f * kbd_amt((float)tp->ampKbd, 1.73f) * (kbd * 60.f));   /* measured: about 0.55 dB per semitone at +-63, amount law ^1.73 */
+  float kg = db2lin(0.55f * kbd_amt((float)tp->ampKbd, 1.73f) * (kbd * 60.f + (float)tp->transpose));   /* measured: about 0.55 dB per semitone at +-63, amount law ^1.73; follows the SOUNDING pitch (note + transpose) like the filter */
   float ag = amp_patch_gain(m[5] * 63.f);
   const float lvl = tp->ampLevel / 127.f; float ampNow = env * lvl * lvl * vg * kg * ag, ampPrev = v->ampPrev, dA = (ampNow - ampPrev) / (float)n;
   float glNow = tc->gl, grNow = tc->gr;
@@ -710,12 +764,14 @@ static MS1_AUDIO_CODE void render_voice(struct ms1_synth *S, struct ms1_voice *v
   float glc = v->glPrev, grc = v->grPrev;   /* pan gains ramp across the block: a sequencer or patch pan step would otherwise click */
   const float dgl = (glNow - glc) * invn, dgr = (grNow - grc) * invn;
   const int16_t *dw = S->dwgs[v->part];
+  const int two = tp->osc1Wave == 5 && S->dwgsUser[tp->dwgs & 63] && S->dwgsTwo[tp->dwgs & 63];   /* uploaded wave that spans two cycles of the note */
+  const float dwScale = two ? (float)(MS1_DWGS_LEN / 2) : (float)MS1_DWGS_LEN;
   float z0 = v->ld[0], z1 = v->ld[1], z2 = v->ld[2], z3 = v->ld[3];   /* ladder state in registers for the block */
   for (int i = 0; i < n; i++) {
     gAc += dgA; gBc += dgB; gSc += dgS; lnc += dln; glc += dgl; grc += dgr; rgc += drg; gsc += dgsn; hrc += dhr;
     const float ln = lnc;
     v->ph1 += inc1; int wr = 0; float fr = 0.f;
-    if (v->ph1 >= 1.f) { v->ph1 -= 1.f; wr = 1; fr = v->ph1 / inc1; }
+    if (v->ph1 >= 1.f) { v->ph1 -= 1.f; wr = 1; fr = v->ph1 / inc1; v->cyc = two ? 1.f - v->cyc : 0.f; }
     float ph = v->ph1, o1 = 0.f;
     switch (tp->osc1Wave) {
       case 0: if (wd1 == 0.f && wd0 == 0.f) { o1 = 2.f * ph - 1.f - polyblep(ph, inc1); break; }
@@ -726,7 +782,7 @@ static MS1_AUDIO_CODE void render_voice(struct ms1_synth *S, struct ms1_voice *v
       case 3: o1 = ms1_sinf_i(2.f * MS1_PI * (ph + v->fmI)); break;
       case 4: { float p = ph < 0.15f ? 1.f : -1.f; p += polyblep(ph, inc1); float q = ph - 0.15f; if (q < 0) q += 1.f; p -= polyblep(q, inc1);
                 float b0, b1; svf_tick(&v->fm[0], p, fg0, fR, &b0); svf_tick(&v->fm[1], p, fg1, fR, &b1); o1 = (b0 + b1) * 0.6f; } break;
-      case 5: { float x = ph * (float)MS1_DWGS_LEN; int i0 = (int)x; float fa = x - (float)i0;
+      case 5: { float x = (two ? ph + v->cyc : ph) * dwScale; int i0 = (int)x; float fa = x - (float)i0;
                 o1 = ((float)dw[i0 & (MS1_DWGS_LEN - 1)] * (1.f - fa) + (float)dw[(i0 + 1) & (MS1_DWGS_LEN - 1)] * fa) * (1.f / 32768.f); } break;
       case 6: { v->nzA += NZ_A * (noise(S) - v->nzA); v->nzB += NZ_A * (v->nzA - v->nzB); o1 = v->nzB; } break;   /* measured: the MS2000 noise is rolled off above ~6 kHz (-10 dB at 9 kHz, -21 dB at 16 kHz) */
       default: o1 = 0.f;
@@ -752,8 +808,8 @@ static MS1_AUDIO_CODE void render_voice(struct ms1_synth *S, struct ms1_voice *v
       float bp, lp = svf_tick(&v->svf, x, gSc, tc->rS, &bp);
       y = (tp->fType == 1 ? lp * passG : (tp->fType == 2 ? bp * 2.f * tc->rS : x - 2.f * tc->rS * bp - lp)) * gsc;
     }
-    if (tp->dist) y = ms1_tanhf(y * cal->distDrive) * cal->distOut;
     ampPrev += dA; float o = y * ampPrev;
+    if (tp->dist) o = ms1_tanhf(o * cal->distDrive) * cal->distOut;   /* after the amp EG, as on the MS2000: a decaying note stays saturated longer, so the tail keeps its level */
     L[i] += o * glc; R[i] += o * grc;
   }
   v->ld[0] = z0; v->ld[1] = z1; v->ld[2] = z2; v->ld[3] = z3;

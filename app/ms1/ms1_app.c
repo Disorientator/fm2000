@@ -82,7 +82,7 @@ static const char *notice_text;
 static uint32_t notice_until;
 
 /* ---- audio ------------------------------------------------------------------------- */
-/* Audio tap for the HOME screen (scope and spectrum): while the screen asks for it (tap_on), every block adds 32 samples to a ring of 512 (the mono mix, each the average of 4 frames: about 11 kHz).  Nothing runs when HOME is not shown. */
+/* Audio tap for the HOME scope: while the screen asks for it (tap_on), every block adds 32 samples to a ring of 512 (the mono mix, each the average of 4 frames: about 11 kHz).  Nothing runs when HOME is not shown. */
 #define TAP_N 512U
 static int16_t tap_buf[TAP_N]; static volatile uint32_t tap_pos; static volatile uint8_t tap_on;
 void ms1_app_tap_enable(int on) { tap_on = on ? 1U : 0U; }
@@ -306,7 +306,42 @@ MS1_SZ static void handle_sysex(uint32_t now) {
                 else { uint8_t r[9] = {0xF0, 0x7D, 'M', 'S', '1', 0x4B, (uint8_t)arg, 0, 0xF7}; (void)fm1_midi_send_port(sx_source, r, sizeof r); }
             }
             else if (cmd == 7) { ms1_ctl_stream = (uint8_t)(arg & 1u); sysex_reply(0x49, ms1_ctl_stream); }   /* controller stream on / off (not stored: off after every power-up) */
+#if MS1_USER_WAVES
+            else if (cmd == 0x21 && (arg < MS1_WAVES || arg == 127)) {   /* clear uploaded DWGS wave arg (127 = all) */
+                int bad = 0;
+                if (arg == 127) { for (unsigned i = 0; i < MS1_WAVES && (int)i < ms1_wave_capacity(); i++) { uint8_t t[MS1_WAVE_PAYLOAD]; if (ms1_wave_read(i, t) == 0 && ms1_wave_clear(i) != 0) bad = 1; } }
+                else bad = ms1_wave_clear(arg) != 0;
+                if (bad) sysex_reply(0x7F, arg); else sysex_reply(0x61, arg);
+            }
+            else if (cmd == 0x22) {   /* status: capacity and stored waves; arg 1 = write what is queued now */
+                if (arg & 1u) { (void)ms1_store_poll(now, 1); (void)ms1_store_poll(now, 1); }
+                uint8_t r[9] = {0xF0, 0x7D, 'M', 'S', '1', 0x62, (uint8_t)ms1_wave_capacity(), (uint8_t)ms1_wave_count(), 0xF7};
+                (void)fm1_midi_send_port(sx_source, r, sizeof r);
+            }
+            else if (cmd == 0x23 && arg < MS1_WAVES) {   /* verify: 21-bit checksum of the stored wave (0 = none) */
+                uint8_t p[MS1_WAVE_PAYLOAD]; uint32_t sum = 0;
+                if (ms1_wave_read(arg, p) == 0) { for (unsigned i = 0; i < MS1_WAVE_PAYLOAD; i++) sum += (uint32_t)p[i] * (i + 1u); sum = (sum & 0x1FFFFFu) | 0x200000u; }
+                uint8_t r[11] = {0xF0, 0x7D, 'M', 'S', '1', 0x63, (uint8_t)arg, (uint8_t)(sum & 127u), (uint8_t)((sum >> 7) & 127u), (uint8_t)((sum >> 14) & 127u), 0xF7};
+                (void)fm1_midi_send_port(sx_source, r, sizeof r);
+            }
+            else if ((cmd == 0x24 || cmd == 0x25) && arg < MS1_WAVES) {   /* read back the stored wave in two halves (replies are limited to 128 bytes): 0x24 -> reply 0x64 groups 0..14, 0x25 -> reply 0x65 groups 15..28; each group = 1 MSB byte + 7 data bytes */
+                uint8_t p[MS1_WAVE_PAYLOAD + 7], r[128]; memset(p, 0, sizeof p);
+                if (ms1_wave_read(arg, p) != 0) sysex_reply(0x7F, arg);
+                else {
+                    const unsigned g0 = cmd == 0x24 ? 0u : 15u, g1 = cmd == 0x24 ? 15u : (MS1_WAVE_PAYLOAD + 6) / 7;
+                    r[0] = 0xF0; r[1] = 0x7D; r[2] = 'M'; r[3] = 'S'; r[4] = '1'; r[5] = (uint8_t)(cmd + 0x40u); r[6] = (uint8_t)arg;
+                    for (unsigned g = g0; g < g1; g++) { uint8_t m = 0; for (unsigned j = 0; j < 7; j++) { if (p[g * 7 + j] & 0x80u) m |= (uint8_t)(1u << j); r[7 + (g - g0) * 8 + 1 + j] = p[g * 7 + j] & 127u; } r[7 + (g - g0) * 8] = m; }
+                    const unsigned len = 7 + (g1 - g0) * 8 + 1; r[len - 1] = 0xF7; (void)fm1_midi_send_port(sx_source, r, len);
+                }
+            }
+#endif
             else sysex_reply(0x7F, arg);
+#if MS1_USER_WAVES
+        } else if (n == 7 + 8 * ((MS1_WAVE_PAYLOAD + 6) / 7) + 1 && sx[1] == 0x7D && sx[2] == 'M' && sx[3] == 'S' && sx[4] == '1' && sx[5] == 0x20) {   /* put DWGS wave sx[6]: payload packed 7 bits (MS2000 style) */
+            uint8_t pl[MS1_WAVE_PAYLOAD + 7];
+            for (unsigned g = 0; g < (MS1_WAVE_PAYLOAD + 6) / 7; g++) { const uint8_t *q = sx + 7 + g * 8; for (unsigned j = 0; j < 7; j++) pl[g * 7 + j] = (uint8_t)((q[1 + j] & 127u) | (((q[0] >> j) & 1u) << 7)); }
+            if (sx[6] < MS1_WAVES && ms1_wave_write(sx[6], pl) == 0) sysex_reply(0x60, sx[6]); else sysex_reply(0x7F, sx[6]);
+#endif
         } else if (n > 6 && sx[1] == 0x42 && (sx[2] & 0xF0) == 0x30 && sx[3] == 0x58 && sx[4] == 0x40) {
             uint8_t p[MS1_PROG_BYTES];
             if (ms1_bank_extract(sx, n, 0, p)) {
@@ -324,7 +359,7 @@ MS1_SZ static void handle_sysex(uint32_t now) {
 
 /* ---- control task --------------------------------------------------------------------- */
 MS1_SZ void ms1_app_init(void) {
-    ms1_init(&synth, RATE); ms1_arp_init(&arp); ms1_pat_init(&pat); ms1_pat_init(&sng);
+    ms1_init(&synth, RATE); ms1_wave_hook = ms1_wave_read; ms1_arp_init(&arp); ms1_pat_init(&pat); ms1_pat_init(&sng);
     if (ms1_song_load(&song) != 0) { memset(&song, 0, sizeof song); song.len = 1; memset(song.reps, 1, sizeof song.reps); }   /* no song stored: one entry, slot 1, once */
     song_saved = song; song_mod = 0; sp_pos = sp_rep = 0;
     pat_load_slot(song.cur);   /* the slot edited last: its saved pattern, or an empty one */

@@ -32,4 +32,18 @@ void ms1_pattern_save(unsigned slot, const uint8_t in[MS1_PAT_BYTES]);    /* que
 void ms1_pattern_hold(int hold);                           /* a forced ms1_store_poll still writes held patterns */
 int ms1_song_load(struct ms1_song *s);                     /* 0 = stored song, -1 = none or invalid */
 void ms1_song_save(const struct ms1_song *s);              /* queued */
+
+/* DWGS user waves: 64 records of 256 bytes in four sectors after the pattern sectors.  Written by the wave page from the owner's own unit (SysEx 0x20);
+ * without them the placeholder waves are used.  Payload (MS1_WAVE_PAYLOAD bytes): [0] level in 0.25 dB against a saw (int8), [1] harmonics (1..MS1_WAVE_MAXH),
+ * then MS1_WAVE_MAXH amplitude codes (0 = none, c = (c-255)*0.4 dB re the strongest), then MS1_WAVE_MAXH phase bytes (2*pi/256). */
+#ifndef MS1_WAVES
+#define MS1_WAVES 64
+#define MS1_WAVE_MAXH 100
+#define MS1_WAVE_PAYLOAD (3 + 2 * MS1_WAVE_MAXH)   /* 203 = 29 groups of 7 for the 7-bit packing; the last byte is spare */
+#endif
+int ms1_wave_capacity(void);                                        /* waves the flash has room for, 0..64 (0 = this unit's flash is too small) */
+int ms1_wave_read(unsigned n, uint8_t out[MS1_WAVE_PAYLOAD]);       /* 0 = stored wave, -1 = none or corrupt */
+int ms1_wave_write(unsigned n, const uint8_t in[MS1_WAVE_PAYLOAD]); /* queued like the programs; 0 ok, <0 error */
+int ms1_wave_clear(unsigned n);
+unsigned ms1_wave_count(void);                                      /* stored waves */
 #endif

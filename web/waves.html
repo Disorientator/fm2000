@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FM-2000 DWGS waves</title>
+<style>
+:root{--bg:#14161a;--fg:#e6e8eb;--dim:#9aa3ad;--card:#1d2026;--line:#2c313a;--acc:#f2b84b;--ok:#6fcf97;--bad:#eb5757}
+@media (prefers-color-scheme:light){:root{--bg:#f6f6f4;--fg:#1c1e21;--dim:#5b636d;--card:#fff;--line:#d9dcdf;--acc:#9a6700;--ok:#1a7f4b;--bad:#b3261e}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif;padding:24px max(16px,env(safe-area-inset-left))}
+main{max-width:760px;margin:0 auto}h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;margin:14px 0}
+.dim{color:var(--dim)}label{display:block;margin:8px 0 2px;color:var(--dim);font-size:13px}
+select,button,input[type=file]{font:inherit;padding:6px 10px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg);max-width:100%}
+button{cursor:pointer;background:var(--acc);color:#111;border:0;font-weight:600}button:disabled{opacity:.4;cursor:default}
+button.alt{background:transparent;color:var(--fg);border:1px solid var(--line)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px}
+#grid{display:grid;grid-template-columns:repeat(16,1fr);gap:2px;margin-top:10px}#grid i{height:14px;border-radius:2px;background:var(--line)}#grid i.ok{background:var(--ok)}#grid i.cur{background:var(--acc)}#grid i.bad{background:var(--bad)}
+#log{white-space:pre-wrap;font:12px/1.4 ui-monospace,monospace;max-height:180px;overflow:auto;color:var(--dim)}
+#meter{height:8px;background:var(--line);border-radius:4px;overflow:hidden;width:200px}#meter div{height:100%;width:0;background:var(--ok)}
+</style></head><body><main>
+<p><a href="./">&larr; Firmware installer</a> &middot; <a href="bank.html">Bank uploader</a> &middot; <a href="help.html">Help</a></p>
+<h1>FM-2000 DWGS waves</h1>
+<p class="dim">The FM-2000 ships with generic stand-in waves for the 64 DWGS waveforms. If you own a Korg MS-2000 / MS-2000R, this page measures the waves from your own unit, saves them on your computer and sends them to your FM-2000.</p>
+<div class="card"><h2>Please read</h2>
+<p>The wave data is created here, in your browser, from your own instrument. It is never uploaded to any server and is not part of the FM-2000 firmware. It is for use with your own FM-2000 only; please do not share the saved file. This is not legal advice.</p>
+<p class="dim">Needs Chrome or Edge (Web MIDI with SysEx and audio input). Connect the MS-2000 audio output to your audio interface, with the MIDI in/out connected as well. Overwrites the MS-2000's current edit buffer, not your stored programs.</p></div>
+
+<div class="card"><h2>1. Connect</h2>
+<button id="conn">Allow MIDI and audio</button>
+<label>MS-2000 MIDI out (this page sends to it)</label><select id="msOut"></select>
+<label>Audio input carrying the MS-2000 sound</label><select id="aud"></select>
+<label>Channel</label><select id="chan"><option value="mix">Left + right</option><option value="0">Left only</option><option value="1">Right only</option></select>
+<label>MIDI channel of the MS-2000</label><select id="mch"></select>
+<div class="row"><button id="test" class="alt" disabled>Test level</button><div id="meter"><div></div></div><span id="lvl" class="dim"></span></div></div>
+
+<div class="card"><h2>2. Measure</h2>
+<p class="dim">Plays one note per wave (about 3.5 s each, 4 minutes in total), first a plain saw to learn your audio chain. Keep the MS-2000 volume where it is and do not touch it.</p>
+<div class="row"><button id="go" disabled>Measure all 64 waves</button><button id="stop" class="alt" disabled>Stop</button><button id="save" class="alt" disabled>Save to file</button><label class="dim" style="margin:0">or load</label><input type="file" id="load" accept=".fm2kwaves,.json"></div>
+<div id="grid"></div><div id="log"></div></div>
+
+<div class="card"><h2>3. Send to the FM-2000</h2>
+<label>FM-2000 MIDI out</label><select id="fmOut"></select><label>FM-2000 MIDI in</label><select id="fmIn"></select>
+<div class="row"><button id="send" disabled>Send waves</button><button id="sstop" class="alt" disabled>Stop sending</button><button id="check" class="alt" disabled>Check the unit</button><button id="clear" class="alt" disabled>Remove the waves from the unit</button></div>
+<p class="dim" id="sres"></p>
+<p class="dim">Afterwards, select the program again (or change to another one and back) so a DWGS program picks up the new waves.</p></div>
+</main>
+<script src="wavecap.js"></script>
+<script>
+const $=id=>document.getElementById(id), W=WaveCap, NOTE=48, HOLD=3.4;
+const SAW_PROGRAM='494e495420536177202020200000000000003c00000000000000004000400078000050010000004000404240400000000000004040007f0000017f004040407f40004c4000461828023c7f28003200003200004000400040004003f0000040404040404040404040404040404040000040404040404040404040404040404040000040404040404040404040404040404040004000404240400000000000004040007f00000054165840607f40004c4000461828023c7f28003200003200004000400040004003f0000040404040404040404040404040404040000040404040404040404040404040404040000040404040404040404040404040404040';
+let stopSend=false, midi=null, ctx=null, node=null, stream=null, waves=new Array(64).fill(null), sawChain=null, stopFlag=false, rec=null;
+const logEl=$('log'); const log=t=>{logEl.textContent+=t+'\n';logEl.scrollTop=1e9;};
+const grid=$('grid'); for(let i=0;i<64;i++){grid.appendChild(document.createElement('i'));}
+const mark=(i,c)=>{grid.children[i].className=c;};
+for(let i=0;i<16;i++){const o=document.createElement('option');o.value=i;o.textContent=i+1;$('mch').appendChild(o);}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function enc7(b){const o=[];for(let i=0;i<b.length;i+=7){let m=0;const k=Math.min(7,b.length-i);for(let j=0;j<k;j++)if(b[i+j]&0x80)m|=1<<j;o.push(m);for(let j=0;j<k;j++)o.push(b[i+j]&0x7f);}return o;}
+const hex2=h=>Uint8Array.from(h.match(/../g).map(x=>parseInt(x,16)));
+function ports(map,sel){sel.innerHTML='';map.forEach(p=>{const o=document.createElement('option');o.value=p.id;o.textContent=p.name;sel.appendChild(o);});}
+$('conn').onclick=async()=>{
+  try{midi=await navigator.requestMIDIAccess({sysex:true});}catch(e){log('MIDI access refused: '+e.message);return;}
+  ports(midi.outputs,$('msOut'));ports(midi.outputs,$('fmOut'));ports(midi.inputs,$('fmIn'));
+  for(const o of $('fmOut').options)if(/fm-?2000|fm-?1/i.test(o.textContent))$('fmOut').value=o.value;
+  for(const o of $('fmIn').options)if(/fm-?2000|fm-?1/i.test(o.textContent))$('fmIn').value=o.value;
+  for(const o of $('msOut').options)if(/ms-?2000|korg/i.test(o.textContent))$('msOut').value=o.value;
+  try{const s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:2}});s.getTracks().forEach(t=>t.stop());}catch(e){log('Audio input refused: '+e.message);return;}
+  const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput');$('aud').innerHTML='';ds.forEach(d=>{const o=document.createElement('option');o.value=d.deviceId;o.textContent=d.label||d.deviceId;$('aud').appendChild(o);});
+  for(const o of $('aud').options)if(/umc|usb|interface|scarlett|focusrite/i.test(o.textContent))$('aud').value=o.value;
+  $('test').disabled=false;$('go').disabled=false;updateSend();log('Connected.');
+};
+async function openAudio(){
+  if(ctx)return;
+  stream=await navigator.mediaDevices.getUserMedia({audio:{deviceId:{exact:$('aud').value},echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:2,sampleRate:48000}});
+  ctx=new AudioContext({sampleRate:48000});
+  const code='class R extends AudioWorkletProcessor{process(i){const c=i[0];if(c&&c.length){this.port.postMessage([c[0].slice(),(c[1]||c[0]).slice()]);}return true;}}registerProcessor("rec",R);';
+  await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code],{type:'application/javascript'})));
+  const src=ctx.createMediaStreamSource(stream); node=new AudioWorkletNode(ctx,'rec',{numberOfInputs:1,numberOfOutputs:0});
+  node.port.onmessage=e=>{ if(rec){rec.l.push(e.data[0]);rec.r.push(e.data[1]);} const ch=$('chan').value; const a=e.data[ch==='1'?1:0]; let p=0;for(let i=0;i<a.length;i++)p=Math.max(p,Math.abs(a[i])); if(ch==='mix'){const b=e.data[1];for(let i=0;i<b.length;i++)p=Math.max(p,Math.abs(b[i]));} meterPeak=Math.max(meterPeak*0.9,p); };
+  src.connect(node); await ctx.resume();
+}
+let meterPeak=0; setInterval(()=>{const db=meterPeak>0?20*Math.log10(meterPeak):-99;$('meter').firstChild.style.width=Math.max(0,Math.min(100,(db+60)/60*100))+'%';$('meter').firstChild.style.background=db>-1?'var(--bad)':'var(--ok)';},100);
+function msOut(){return midi.outputs.get($('msOut').value);}
+function sendProgram(wt,dw){const p=hex2(SAW_PROGRAM);p[38+7]=wt;p[38+10]=dw;msOut().send([0xF0,0x42,0x30|+$('mch').value,0x58,0x40,...enc7(p),0xF7]);}
+function noteOn(){msOut().send([0x90|+$('mch').value,NOTE,100]);}
+function noteOff(){msOut().send([0x80|+$('mch').value,NOTE,0]);}
+async function capture(){
+  rec={l:[],r:[]}; noteOn(); await sleep(HOLD*1000); noteOff(); const d=rec; rec=null; await sleep(500);
+  const ch=$('chan').value, join=a=>{let n=0;a.forEach(x=>n+=x.length);const o=new Float32Array(n);let k=0;a.forEach(x=>{o.set(x,k);k+=x.length;});return o;};
+  const L=join(d.l),R=join(d.r),x=new Float32Array(L.length);for(let i=0;i<x.length;i++)x[i]=ch==='mix'?0.5*(L[i]+R[i]):(ch==='1'?R[i]:L[i]);
+  const sr=ctx.sampleRate,a=Math.floor(sr*1.0),b=Math.min(x.length,Math.floor(sr*3.0)); let pk=0;for(let i=a;i<b;i++)pk=Math.max(pk,Math.abs(x[i]));
+  return {x:x.subarray(a,b),sr,peak:pk};
+}
+$('test').onclick=async()=>{await openAudio();sendProgram(0,0);await sleep(400);noteOn();await sleep(1500);noteOff();log('Level test done: peak shown in the meter. Aim for the meter in the middle to upper range, never red.');};
+function analyse(c){const f=W.estimateF0(c.x,c.sr,440*Math.pow(2,(NOTE-69)/12));return {f,h:W.harmonics(c.x,c.sr,f,W.MAXH)};}
+$('go').onclick=async()=>{
+  stopFlag=false;$('go').disabled=true;$('stop').disabled=false;logEl.textContent='';
+  try{await openAudio();
+    sendProgram(0,0);await sleep(800);log('Measuring a saw to calibrate the audio chain...');
+    const s=await capture(); if(s.peak<0.01){log('Nothing heard on the selected input. Check cables, channel and volume.');return;} if(s.peak>0.98){log('The input is clipping. Lower the level and try again.');return;}
+    const sa=analyse(s); sawChain=W.chainFromSaw(sa.h,W.MAXH); log('Saw peak '+(20*Math.log10(s.peak)).toFixed(1)+' dBFS, pitch '+sa.f.toFixed(2)+' Hz.');
+    waves.fill(null);for(let i=0;i<64;i++)mark(i,'');
+    for(let w=0;w<64&&!stopFlag;w++){
+      mark(w,'cur');sendProgram(5,w);await sleep(500);const c=await capture();
+      if(c.peak<0.003||c.peak>0.98){mark(w,'bad');log('Wave '+w+': '+(c.peak>0.98?'clipping':'too quiet')+', skipped.');continue;}
+      const r=W.measureWave(c.x,c.sr,440*Math.pow(2,(NOTE-69)/12),sawChain);
+      if(!r.ok){mark(w,'bad');log('Wave '+w+': no usable harmonics.');continue;}
+      waves[w]=Array.from(r.payload);mark(w,'ok');
+    }
+    const n=waves.filter(Boolean).length;log((stopFlag?'Stopped. ':'Done. ')+n+' of 64 waves measured.');
+  }catch(e){log('Error: '+e.message);}
+  $('go').disabled=false;$('stop').disabled=true;$('save').disabled=!waves.some(Boolean);updateSend();
+};
+$('stop').onclick=()=>{stopFlag=true;};
+$('save').onclick=()=>{const b=new Blob([JSON.stringify({format:'fm2000-waves',version:1,note:'Measured from the owner\'s own instrument. Private: do not share.',waves})],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='my-ms2000-waves.fm2kwaves';a.click();};
+$('load').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const j=JSON.parse(await f.text());if(j.format!=='fm2000-waves'||!Array.isArray(j.waves)||j.waves.length!==64)throw new Error('not a waves file');waves=j.waves.map(w=>w&&w.length===W.PAYLOAD?w:null);for(let i=0;i<64;i++)mark(i,waves[i]?'ok':'');log('Loaded '+waves.filter(Boolean).length+' waves from '+f.name+'.');$('save').disabled=false;updateSend();}catch(x){log('Could not read that file: '+x.message);}};
+function updateSend(){$('send').disabled=!(midi&&waves.some(Boolean));$('clear').disabled=!midi;$('check').disabled=!midi;}
+/* ---- talking to the FM-2000 ---- */
+function fmSend(bytes){midi.outputs.get($('fmOut').value).send(bytes);}
+function fmAsk(bytes,tag,ms,arg){return new Promise(res=>{const inp=midi.inputs.get($('fmIn').value);const t=setTimeout(()=>{inp.removeEventListener('midimessage',h);res(null);},ms||3000);
+  const h=e=>{const d=e.data;if(d[0]===0xF0&&d[1]===0x7D&&d[2]===0x4D&&d[3]===0x53&&d[4]===0x31&&(tag.includes(d[5]))&&(arg===undefined||d[6]===arg)){clearTimeout(t);inp.removeEventListener('midimessage',h);res(Array.from(d));}};inp.addEventListener('midimessage',h);fmSend(bytes);});}
+const cmd=(c,a)=>[0xF0,0x7D,0x4D,0x53,0x31,c,a,0xF7];
+$('send').onclick=async()=>{
+  stopSend=false;$('sstop').disabled=false;$('send').disabled=true;const out=$('sres');out.textContent='Asking the unit...';
+  try{
+    const st=await fmAsk(cmd(0x22,0),[0x62]);if(!st){out.textContent='No answer from the FM-2000. Check the MIDI ports, and that the firmware has wave support.';return;}
+    const cap=st[6];if(cap<1){out.textContent='This unit has no flash space reserved for waves. A firmware with more user flash is needed.';return;}
+    let ok=0,bad=0;
+    for(let w=0;w<Math.min(64,cap)&&!stopSend;w++){if(!waves[w])continue;
+      const p=Uint8Array.from(waves[w]),want=W.checksum(p)&0x1FFFFF;let why='';
+      for(let t=0;t<3;t++){
+        await sleep(t?600:30);
+        const t0=performance.now();const r=await fmAsk(W.putMessage(w,p),[0x60,0x7F],4000,w);const t1=performance.now();
+        if(!r){why='no reply to the upload';continue;} if(r[5]!==0x60){why='the unit refused the upload (reply 0x'+r[5].toString(16)+')';continue;}
+        const v=await fmAsk(cmd(0x23,w),[0x63],3000,w);
+        if(!v){why='no reply to the check';continue;}
+        const got=(v[7]|(v[8]<<7)|(v[9]<<14));
+        if(got!==want){let m=-1;for(let j=0;j<64;j++)if(waves[j]&&(W.checksum(Uint8Array.from(waves[j]))&0x1FFFFF)===got)m=j;
+          await sleep(1200);const v2=await fmAsk(cmd(0x23,w),[0x63],3000,w);const g2=v2?((v2[7]|(v2[8]<<7)|(v2[9]<<14))):-1;
+          let rb='';const R1=await fmAsk(cmd(0x24,w),[0x64,0x7F],4000,w),R2=R1&&R1[5]===0x64?await fmAsk(cmd(0x25,w),[0x65,0x7F],4000,w):null;
+          if(R1&&R2&&R1[5]===0x64&&R2[5]===0x65){const d=[];const dec=(R,ng)=>{for(let g=0;g<ng;g++)for(let j=0;j<7;j++)d.push((R[7+g*8+1+j]&127)|(((R[7+g*8]>>j)&1)<<7));};dec(R1,15);dec(R2,14);
+            let nd=0,first=-1;for(let i=0;i<W.PAYLOAD;i++)if(d[i]!==p[i]){nd++;if(first<0)first=i;}
+            rb='; read back: '+nd+' of '+W.PAYLOAD+' bytes differ'+(nd?', first at '+first+' (unit '+d.slice(first,first+6)+' / sent '+Array.from(p.slice(first,first+6))+')':'');}
+          else rb='; read-back not available ('+(R1?'reply 0x'+R1[5].toString(16):'no reply')+')';
+          why='check sum differs (unit '+got+', sent '+want+rb+(m>=0?'; the unit value equals what I sent for wave '+m:'')+'; asked again after 1.2 s: '+g2+')';continue;}
+        why='';if(w<4)log('Wave '+w+': upload reply '+Math.round(t1-t0)+' ms, check reply '+Math.round(performance.now()-t1)+' ms'+(t?', try '+(t+1):''));break;
+      }
+      if(why){bad++;log('Wave '+w+': '+why);}else ok++;
+      out.textContent='Sent '+(ok+bad)+' of '+waves.filter(Boolean).length+' ...';
+    }
+    await fmAsk(cmd(0x22,1),[0x62],8000);
+    out.textContent=(stopSend?'Stopped. ':'')+ok+' waves stored and checked'+(bad?', '+bad+' failed':'')+(cap<64?'. This unit only has room for '+cap+' waves.':'.');
+  }catch(e){out.textContent='Error: '+e.message;}
+  $('sstop').disabled=true;updateSend();
+};
+$('sstop').onclick=()=>{stopSend=true;};
+$('check').onclick=async()=>{const st=await fmAsk(cmd(0x22,0),[0x62],3000);$('sres').textContent=st?(st[7]+' of 64 waves are stored on the unit (room for '+st[6]+').'):'No answer from the FM-2000. Check the MIDI ports.';};
+$('clear').onclick=async()=>{const r=await fmAsk(cmd(0x21,127),[0x61,0x7F],8000);await fmAsk(cmd(0x22,1),[0x62],8000);$('sres').textContent=r&&r[5]===0x61?'Waves removed. The stand-in waves are used again.':'No answer from the unit.';};
+</script></body></html>

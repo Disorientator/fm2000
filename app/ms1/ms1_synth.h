@@ -15,6 +15,12 @@
 #define MS1_PROG_BYTES 254
 #define MS1_NUM_PROGS 128
 #define MS1_DWGS_LEN 256
+#define MS1_USER_WAVES 1   /* DWGS waves uploaded from the owner's own unit (ms1_store.h); 0 builds without them */
+#ifndef MS1_WAVES
+#define MS1_WAVES 64
+#define MS1_WAVE_MAXH 100
+#define MS1_WAVE_PAYLOAD (3 + 2 * MS1_WAVE_MAXH)   /* 203 = 29 groups of 7 for the 7-bit packing; the last byte is spare */
+#endif
 
 /* ---- sysex bank access -------------------------------------------------------- */
 /* Extract one 254-byte program from a 0x4C bank dump (prog 0..127) or a 0x40 single
@@ -73,7 +79,7 @@ struct ms1_voice {
   uint8_t active, gated, note, vel, part; uint32_t age;
   float pitch, target, detune;
   struct ms1_env eg1, eg2;
-  float ph1, ph2, gateEnv, ampPrev, osc2Prev, lastLfo2, wfmPrev, fmI, nzA, nzB, nzC, nzD;
+  float ph1, cyc, ph2, gateEnv, ampPrev, osc2Prev, lastLfo2, wfmPrev, fmI, nzA, nzB, nzC, nzD;
   float ld[4]; float gPrev[3], lnPrev, glPrev, grPrev, rgPrev, gsPrev, hrPrev, soPh; uint8_t ctlInit;   /* previous block's filter coefficients and noise level, interpolated to avoid steps */
   float lfoPh[2], lfoSh[2];
   struct ms1_svf svf, sa, sb, fm[2];
@@ -104,6 +110,7 @@ struct ms1_event { uint8_t type, a, b; };
 struct ms1_synth {
   struct ms1_calib cal; float sr;
   struct ms1_program prog; struct ms1_tcache tc[2]; int16_t dwgs[2][MS1_DWGS_LEN];
+  float dwgsG[64]; uint8_t dwgsUser[64], dwgsTwo[64];   /* uploaded DWGS waves: level (linear) and flag per wave number */
   struct ms1_voice v[MS1_VOICES]; struct ms1_part part[2];
   uint32_t ageCtr, rng;
   struct ms1_fx fx;
@@ -124,6 +131,7 @@ void ms1_init(struct ms1_synth *s, float sampleRate);        /* before audio sta
 /* Control task.  Decode + precompute a program; the audio side swaps it in at the next
  * block.  Returns 0 queued, -1 unsupported (vocoder), -2 previous program still pending. */
 float ms1_osc2_tune_preview(int t);   /* display only: OSC 2 tune (-63..63) in semitones */
+extern int (*ms1_wave_hook)(unsigned n, uint8_t *payload);   /* set by the app: reads an uploaded wave (ms1_wave_read), 0 = found */
 void ms1_dwgs_preview(int n, int16_t tab16[MS1_DWGS_LEN]);   /* display only: the DWGS table of program n (0..63) */
 int ms1_stage_program(struct ms1_synth *s, const uint8_t p254[MS1_PROG_BYTES]);
 /* Control task: change one byte of the current program (offset 0..253 as in the MS2000 program
