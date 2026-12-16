@@ -6,7 +6,7 @@
 #define C_BG RGB(0, 0, 0)
 #define C_TXT RGB(255, 255, 255)
 #define C_DIM RGB(225, 225, 225)
-#define C_NUM RGB(0, 255, 255)
+#define C_NUM ACC(255)
 #define C_GREEN RGB(0, 255, 0)
 #define C_RED RGB(255, 0, 0)
 
@@ -29,10 +29,15 @@ static void scene_graph(struct gfx *g, const struct view *v);
 MS1_SZ void scene_frame(struct gfx *g, const struct view *v) {
   const uint16_t line = RGB(70, 70, 70);
   gfx_rect(g, 0, 47, 240, 1, line); gfx_rect(g, 0, 211, 240, 1, line);
+  for (int i = 0; i < (int)v->pgn && v->pgn > 1; i++) { const int x0 = 3 + i * 237 / v->pgn, x1 = 3 + (i + 1) * 237 / v->pgn - 3; gfx_rect(g, x0, 45, x1 - x0, 3, i == v->pg ? C_NUM : RGB(84, 100, 108)); }   /* the page indicator: one segment per page of the group, the current one lit */
   const char *t = v->notice[0] ? v->notice : v->title; const int tw = gfx_text_width(&gfont_small, t) + 16;
   gfx_rect(g, 120 - tw / 2, 203, tw, 17, RGB(60, 70, 75)); gfx_text(g, &gfont_small, 120, 204, t, v->notice[0] ? RGB(255, 165, 0) : C_TXT, GA_CENTER);
 }
+uint8_t ms1_acc[3] = { 0, 255, 255 };
+MS1_SZ uint16_t ms1_acc_col(unsigned f) { return RGB((ms1_acc[0] * (f + 1U)) >> 8, (ms1_acc[1] * (f + 1U)) >> 8, (ms1_acc[2] * (f + 1U)) >> 8); }
 MS1_SZ void scene_draw(struct gfx *g, const struct view *v) {
+  static const uint8_t th[MS1_THEMES][3] = { { 0, 255, 255 }, { 255, 176, 0 }, { 70, 255, 110 }, { 255, 80, 210 }, { 110, 160, 255 }, { 255, 70, 60 } };
+  { const uint8_t *a = th[v->theme < MS1_THEMES ? v->theme : 0]; ms1_acc[0] = a[0]; ms1_acc[1] = a[1]; ms1_acc[2] = a[2]; }
   if (v->kind) { scene_custom(g, v); return; }
   if (v->graph) { scene_graph(g, v); return; }
   gfx_clear(g, C_BG);
@@ -86,12 +91,12 @@ MS1_SZ static float env_y(const struct envp *e, float x) {
   if (x < e->xe) return e->sus + (e->base - e->sus) * (x - e->xd) / (e->xe - e->xd);
   return e->base;
 }
-MS1_SZ static void dash_v(struct gfx *g, int x) { for (int y = GY + 2; y < GY + GH - 2; y += 4) gfx_rect(g, x, y, 1, 2, RGB(0, 110, 120)); }   /* a dotted vertical marker */
+MS1_SZ static void dash_v(struct gfx *g, int x) { for (int y = GY + 2; y < GY + GH - 2; y += 4) gfx_rect(g, x, y, 1, 2, ACC(110)); }   /* a dotted vertical marker */
 MS1_SZ static void plot_env(struct gfx *g, const struct view *v) {
   struct envp e; env_setup(v, &e);
   const int ya = g->y0, yb = g->y0 + g->h, base = GY + GH - 6;
   for (int x = GX + 4; x < GX + GW - 4; x++) {            /* faint fill under the curve */
-    int t = (int)env_y(&e, (float)x + 0.5f); if (t < ya) t = ya; if (t < base && t < yb) gfx_rect(g, x, t, 1, (yb < base ? yb : base) - t, RGB(0, 50, 56)); }
+    int t = (int)env_y(&e, (float)x + 0.5f); if (t < ya) t = ya; if (t < base && t < yb) gfx_rect(g, x, t, 1, (yb < base ? yb : base) - t, ACC(50)); }
   float px = (float)GX + 6.f, py = (float)base;
   for (int x = GX + 6; x <= GX + GW - 4; x += 2) { const float y = env_y(&e, (float)x); if (x > GX + 6) gfx_line(g, px, py, (float)x, y, 2.0f, C_NUM); px = (float)x; py = y; }
   dash_v(g, (int)e.xb); dash_v(g, (int)e.xc); dash_v(g, (int)e.xd);
@@ -127,6 +132,10 @@ MS1_SZ static void plot_eq(struct gfx *g, const struct view *v) {
 MS1_SZ void scene_top(struct gfx *g, const struct view *v) {   /* slot, mode, name, octave */
   char b[24]; int n = 0; for (const char *s = v->slot; *s; s++) b[n++] = *s; b[n++] = ' '; for (const char *s = v->mode; *s; s++) b[n++] = *s; b[n] = 0;
   gfx_text(g, &gfont_large, 3, 0, b, C_TXT, GA_LEFT); gfx_text(g, &gfont_large, 3, 22, v->name, C_TXT, GA_LEFT); if (v->ovr) gfx_text(g, &gfont_large, 237, 0, "OVR", C_RED, GA_RIGHT);   /* overrun warning, same size as the slot / mode line */
+  if (v->pn[0]) {   /* pattern page: the step number, big and cyan, with the length small and grey; left of the overrun warning when that shows */
+    const int rx = v->ovr ? 237 - gfx_text_width(&gfont_large, "OVR") - 8 : 237;
+    gfx_text(g, &gfont_small, rx, 6, v->pt, RGB(130, 136, 140), GA_RIGHT); gfx_text(g, &gfont_large, rx - gfx_text_width(&gfont_small, v->pt) - 1, 0, v->pn, C_NUM, GA_RIGHT);
+  }
 }
 MS1_SZ void scene_bottom(struct gfx *g, const struct view *v) {   /* timbre, voice mode, ARP, SEQ, OVR */
   gfx_text(g, &gfont_small, 3, 224, v->timbre, v->tflash ? RGB(255, 165, 0) : C_TXT, GA_LEFT); gfx_text(g, &gfont_small, 28, 224, v->voice, C_TXT, GA_LEFT);
@@ -148,7 +157,7 @@ MS1_SZ void scene_bars4(struct gfx *g, const struct view *v) {   /* the four par
 }
 MS1_SZ static void plot_delay(struct gfx *g, const struct view *v) {   /* gp = type (0 stereo, 1 cross, 2 L/R), sync, time 0..127, depth 0..127: the echoes, spaced by the time and falling by the depth */
   const int cy = GY + GH / 2, dt = 22 + 52 * v->gp[2] / 127, fb = 64 + 166 * v->gp[3] / 127, hm = GH * 42 / 100; int a = 256, i = 0;
-  const uint16_t dim = RGB(0, 110, 120);
+  const uint16_t dim = ACC(110);
   gfx_rect(g, GX + 4, cy, GW - 8, 1, RGB(110, 110, 110));
   for (int x = GX + 14; x < GX + GW - 6; x += dt, ++i) {
     const int h = a * hm / 256, up = v->gp[0] != 1 || (i & 1) == 0, c = i ? C_NUM : C_TXT;
@@ -159,7 +168,7 @@ MS1_SZ static void plot_delay(struct gfx *g, const struct view *v) {   /* gp = t
 }
 MS1_SZ static void plot_mixer(struct gfx *g, const struct view *v) {   /* gp = osc 1, osc 2, noise level 0..127, porta time 0..127: three level bars and the glide to the next note */
   static const int bx[3] = { 22, 62, 102 }; const int bw = 28, base = GY + GH - 4, top = GY + 8;
-  for (int i = 0; i < 3; i++) { const int h = (base - top) * v->gp[i] / 127; gfx_rect(g, bx[i], base - h, bw, h, i == 2 ? RGB(0, 110, 120) : C_NUM); gfx_frame(g, bx[i] - 1, top - 1, bw + 2, base - top + 2, RGB(70, 70, 70)); }
+  for (int i = 0; i < 3; i++) { const int h = (base - top) * v->gp[i] / 127; gfx_rect(g, bx[i], base - h, bw, h, i == 2 ? ACC(110) : C_NUM); gfx_frame(g, bx[i] - 1, top - 1, bw + 2, base - top + 2, RGB(70, 70, 70)); }
   gfx_rect(g, GX + 144, GY + 4, 1, GH - 8, RGB(70, 70, 70));
   const float t = 0.04f + 0.5f * (float)v->gp[3] * (1.f / 127.f), x0 = (float)(GX + 154), x1 = (float)(GX + GW - 6), lo = (float)(GY + GH - 16), hi = (float)(GY + 16);
   float px = x0, py = lo;
@@ -195,7 +204,7 @@ MS1_SZ static void plot_osc2(struct gfx *g, const struct view *v) {   /* gp = wa
   dash_v(g, GX + GW / 2);   /* where OSC 1 starts its second cycle */
   if (ring) { float qx = 0.f, qy = 0.f; for (int x = GX + 3; x <= GX + GW - 3; x++) { const float u = (float)(x - GX - 3) * (2.f / (float)(GW - 6)), ph = u - (float)(int)u;
       const float y = cy - amp * (w1 == 3 || w1 > 2 ? ms1_sinf(6.2831853f * ph) : o2_wave(w1 == 0 ? 0 : w1 == 1 ? 1 : 2, ph));
-      if (x > GX + 3) gfx_line(g, qx, qy, (float)x, y, 1.0f, RGB(0, 110, 120)); qx = (float)x; qy = y; } }
+      if (x > GX + 3) gfx_line(g, qx, qy, (float)x, y, 1.0f, ACC(110)); qx = (float)x; qy = y; } }
   float px = 0.f, py = 0.f;
   for (int x = GX + 3; x <= GX + GW - 3; x++) {
     const float u = (float)(x - GX - 3) * (2.f / (float)(GW - 6)), ph1 = u - (float)(int)u; float p = (sync ? ph1 : u) * ratio; p -= (float)(int)p;
@@ -223,8 +232,8 @@ MS1_SZ static void plot_arp1(struct gfx *g, const struct view *v) {   /* gp = te
     else if (type == 4) idx = rnd[i] * m / 12;
     const int x = GX + 8 + (i * sw >> 8), cnt = type == 5 ? (nk > 8 ? 8 : nk) : 1;
     for (int j = 0; j < cnt; j++) { const int h = 6 + (type == 5 ? (cnt > 1 ? j * span / (cnt - 1) : span / 2) : (m > 1 ? idx * span / (m - 1) : span / 2));
-      gfx_rect(g, x, base - h, gw < 1 ? 1 : gw, 5, type == 5 ? RGB(0, 110, 120) : C_NUM);
-      if (type != 5) gfx_rect(g, x, base - h + 5, 1, h - 5, RGB(0, 110, 120)); } }
+      gfx_rect(g, x, base - h, gw < 1 ? 1 : gw, 5, type == 5 ? ACC(110) : C_NUM);
+      if (type != 5) gfx_rect(g, x, base - h + 5, 1, h - 5, ACC(110)); } }
   for (int i = 0; i <= n; i += 2) gfx_rect(g, GX + 8 + (i * sw >> 8), base + 3, 1, 4, RGB(110, 110, 110));
 }
 MS1_SZ static float tri1(float a) { a -= (float)(int)a; return 4.f * ms1_absf(a - 0.5f) - 1.f; }   /* triangle -1..1 (a >= 0) */
@@ -235,7 +244,7 @@ MS1_SZ static void tri_strip(struct gfx *g, float cy, float amp, float cyc, floa
 #define MFX_N 113
 static int16_t mfx_y[2][MFX_N]; static int mfx_key = -1;   /* phaser response, both ends of the sweep: recomputed only when the settings change */
 MS1_SZ static void plot_modfx(struct gfx *g, const struct view *v) {   /* gp = type (0 chorus/flanger, 1 ensemble, 2 phaser), speed, depth 0..127: the delay sweeps (triangle, as in the effect), or the phaser's notches */
-  const float dep = 0.15f + 0.85f * (float)v->gp[2] * (1.f / 127.f); const uint16_t dim = RGB(0, 110, 120); const int type = v->gp[0] > 2 ? 2 : v->gp[0];
+  const float dep = 0.15f + 0.85f * (float)v->gp[2] * (1.f / 127.f); const uint16_t dim = ACC(110); const int type = v->gp[0] > 2 ? 2 : v->gp[0];
   if (type == 2) {
     const int key = v->gp[2] + 256;
     if (mfx_key != key) { mfx_key = key;
@@ -280,7 +289,7 @@ MS1_SZ static int kb_idx(int m) { static const uint8_t wr[12] = {0, 0, 1, 1, 2, 
 MS1_SZ static float kb_x(int m) { const float w = 224.f / 36.f; return 8.f + (float)kb_idx(m) * w + (((m - 36) % 12 == 1 || (m - 36) % 12 == 3 || (m - 36) % 12 == 6 || (m - 36) % 12 == 8 || (m - 36) % 12 == 10) ? w * 0.68f : 0.f); }
 MS1_SZ static void plot_pmode(struct gfx *g, const struct view *v) {   /* gp = mode (0 single, 1 split, 2 layer), voices (0 1+3, 1 2+2, 2 3+1), split note: a keyboard (C2..C7) coloured by timbre, the timbre bands, the four voices */
   const int mode = v->gp[0], sp = v->gp[2], n1 = mode ? v->gp[1] + 1 : 4;
-  const uint16_t c1 = RGB(0, 90, 95), c2 = RGB(120, 70, 0), c3 = RGB(80, 80, 100); const float w = 224.f / 36.f;
+  const uint16_t c1 = ACC(90), c2 = RGB(120, 70, 0), c3 = RGB(80, 80, 100); const float w = 224.f / 36.f;
   for (int pass = 0; pass < 2; pass++)
     for (int m = 36; m <= 96; m++) {
       const int blk = ((m - 36) % 12 == 1 || (m - 36) % 12 == 3 || (m - 36) % 12 == 6 || (m - 36) % 12 == 8 || (m - 36) % 12 == 10);
@@ -347,7 +356,7 @@ MS1_SZ static void plot_home(struct gfx *g, const struct view *v) {   /* the sco
 MS1_SZ static void plot_seq1(struct gfx *g, const struct view *v) {   /* gp = resolution, last step (raw 0..15 = 1..16), type (0 forward, 1 reverse, 2 alt 1, 3 alt 2), key sync: the 16 steps, the last one marked, and the direction */
   const int last = v->gp[1] + 1, ty = v->gp[2]; const float cw = 220.f / 16.f;
   for (int i = 0; i < 16; i++) { const int x = 10 + (int)((float)i * cw), on = i < last;
-    if (on) gfx_rect(g, x + 1, 75, (int)cw - 2, 40, RGB(0, 100, 105));
+    if (on) gfx_rect(g, x + 1, 75, (int)cw - 2, 40, ACC(100));
     gfx_frame(g, x + 1, 75, (int)cw - 1, 40, on ? C_NUM : RGB(60, 60, 60)); }
   const int lx = 10 + (int)((float)last * cw); gfx_rect(g, lx - 1, 66, 2, 58, C_T2); gfx_text(g, &gfont_small, lx + 4, 55, "LAST STEP", C_T2, GA_LEFT);
   const int a0 = 10, a1 = lx - 4, ay = 136;
@@ -366,7 +375,7 @@ MS1_SZ static void scene_graph(struct gfx *g, const struct view *v) {
   }
   if (v->graph == 1) {
     curve_points(v, v->fegi != 0);
-    if (v->fegi) curve(g, 1, RGB(0, 110, 120), 1.2f, 1);
+    if (v->fegi) curve(g, 1, ACC(110), 1.2f, 1);
     curve(g, 0, C_NUM, 2.0f, 0);
   } else if (v->graph == 2) plot_env(g, v);
   else if (v->graph == 3) plot_lfo(g, v);

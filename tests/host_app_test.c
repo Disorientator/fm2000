@@ -663,7 +663,7 @@ int main(int argc, char **argv) {
         ctl.encoders[3] = -1; tick(2); ctl.encoders[3] = -1; tick(2); CHECK(sg->reps[1] == 1, "no fewer than one");
         ctl.encoders[4] = 2; tick(2); CHECK(sg->len == 5 && sg->slot[4] == sg->slot[2] && sg->reps[4] == 1, "KNOB 3 makes the song longer, new entries copy the last (%u)", sg->len);
         ctl.encoders[4] = -9; tick(2); CHECK(sg->len == 1, "and shorter, down to one (%u)", sg->len);
-        ctl.encoders[4] = 100; tick(2); CHECK(sg->len == 64, "up to 64 entries (%u)", sg->len); ctl.encoders[4] = -100; tick(2); ctl.encoders[4] = 2; tick(2);   /* len 3 */
+        ctl.encoders[4] = 100; tick(2); CHECK(sg->len == MS1_SONG_MAX, "up to %d entries (%u)", MS1_SONG_MAX, sg->len); ctl.encoders[4] = -100; tick(2); ctl.encoders[4] = 2; tick(2);   /* len 3 */
         { int blink = 0, last = lvl[13]; hold(13); for (int i = 0; i < 400; ++i) { tick(1); if (lvl[13] != last) { last = lvl[13]; ++blink; } } CHECK(blink == 0, "holding REC on the song page does not switch record mode on"); }
         { sg->len = 12; for (int k = 0; k < 12; ++k) { sg->slot[k] = (uint8_t)(k % 4); sg->reps[k] = (uint8_t)(1 + k % 3); } ctl.encoders[6] = 4; tick(60);
           FILE *sf = fopen("/tmp/ms1_song.ppm", "wb"); fprintf(sf, "P6\n240 240\n255\n");
@@ -681,7 +681,7 @@ int main(int argc, char **argv) {
         pt->note[5] = 71; pt->steps = 9;
         tick(1500);
         { struct ms1_song want = *sg; ms1_app_init(); tick(5); sg = ms1_app_song(); pt = ms1_app_pat();
-          CHECK(sg->len == 3 && sg->slot[0] == 4 && sg->reps[0] == 3 && sg->slot[1] == 5 && sg->reps[1] == 2 && sg->slot[2] == 6 && sg->reps[2] == 16 && sg->on == 1 && !memcmp(sg->slot, want.slot, 64), "the song is back after a restart");
+          CHECK(sg->len == 3 && sg->slot[0] == 4 && sg->reps[0] == 3 && sg->slot[1] == 5 && sg->reps[1] == 2 && sg->slot[2] == 6 && sg->reps[2] == 16 && sg->on == 1 && !memcmp(sg->slot, want.slot, MS1_SONG_MAX), "the song is back after a restart");
           CHECK(ms1_app_pat_slot() == cur && pt->note[5] == 71 && pt->steps == 9, "the slot edited last is back with its notes (slot %u)", ms1_app_pat_slot());
           ms1_app_pat_select(0); CHECK(pt->note[0] == 60 && pt->steps == 4, "and slot 1 is stored too"); ms1_app_pat_select(1); CHECK(pt->note[0] == 62, "and slot 2"); }
         /* 32 slots: SELECT wraps, the slots beyond 14 live in other sectors and come back */
@@ -790,7 +790,7 @@ int main(int argc, char **argv) {
     }
     {   /* the signal path pages (hold GLO) */
 #define RGB565(r, g, b) ((uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3)))
-        const uint16_t ORG = RGB565(255, 128, 0), BOX = RGB565(0, 200, 230), OFFC = RGB565(100, 104, 108);
+        const uint16_t ORG = RGB565(255, 128, 0), BOX = RGB565(0, 200, 200), OFFC = RGB565(100, 104, 108);
 #define ISAUD (screen[100][79] == BOX)    /* the audio screen: the left edge of the MIX block */
 #define ISMOD (screen[128][100] == BOX)   /* the modulation screen: the top edge of the virtual patches block */
         ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(40);                   /* HOME (filter page) */
@@ -824,7 +824,7 @@ int main(int argc, char **argv) {
         ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(40);
     }
     {   /* signal path with a realistic patch: values, grey rules */
-        const uint16_t OFFC = RGB565(100, 104, 108), BOX = RGB565(0, 200, 230);
+        const uint16_t OFFC = RGB565(100, 104, 108), BOX = RGB565(0, 200, 200);
         const uint8_t *pg = ms1_app_program(); const unsigned T = 38;
         ms1_app_edit(T + 18, 40); ms1_app_edit(27, 64); ms1_app_edit(29, 64);        /* noise 40, EQ flat */
         ctl.buttons = 1u << 7; tick(300); ctl.buttons = 0; tick(60);
@@ -844,7 +844,7 @@ int main(int argc, char **argv) {
         ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(40);
     }
     {   /* signal path: the wave name never runs into the value next to it (OSC 1 / OSC 2 boxes) */
-        const uint16_t BOX = RGB565(0, 200, 230);
+        const uint16_t BOX = RGB565(0, 200, 200);
         const unsigned T = 38;
         ctl.buttons = 1u << 8; tick(3); ctl.buttons = 0; tick(40);
         ctl.buttons = 1u << 7; tick(300); ctl.buttons = 0; tick(100);

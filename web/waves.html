@@ -1,24 +1,29 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FM-2000 DWGS waves</title>
-<style>
-:root{--bg:#14161a;--fg:#e6e8eb;--dim:#9aa3ad;--card:#1d2026;--line:#2c313a;--acc:#f2b84b;--ok:#6fcf97;--bad:#eb5757}
-@media (prefers-color-scheme:light){:root{--bg:#f6f6f4;--fg:#1c1e21;--dim:#5b636d;--card:#fff;--line:#d9dcdf;--acc:#9a6700;--ok:#1a7f4b;--bad:#b3261e}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif;padding:24px max(16px,env(safe-area-inset-left))}
-main{max-width:760px;margin:0 auto}h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:0 0 8px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;margin:14px 0}
-.dim{color:var(--dim)}label{display:block;margin:8px 0 2px;color:var(--dim);font-size:13px}
-select,button,input[type=file]{font:inherit;padding:6px 10px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg);max-width:100%}
-button{cursor:pointer;background:var(--acc);color:#111;border:0;font-weight:600}button:disabled{opacity:.4;cursor:default}
-button.alt{background:transparent;color:var(--fg);border:1px solid var(--line)}
-.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px}
-#grid{display:grid;grid-template-columns:repeat(16,1fr);gap:2px;margin-top:10px}#grid i{height:14px;border-radius:2px;background:var(--line)}#grid i.ok{background:var(--ok)}#grid i.cur{background:var(--acc)}#grid i.bad{background:var(--bad)}
-#log{white-space:pre-wrap;font:12px/1.4 ui-monospace,monospace;max-height:180px;overflow:auto;color:var(--dim)}
+<style>:root{--bg:#0b0f12;--fg:#e6eef2;--dim:#93a5ae;--card:#131a1f;--line:#26323a;--acc:#35e0ec;--accfg:#041114;--bad:#ff5d5d;--ok:#5be08a;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+main{max-width:900px;margin:0 auto;padding:30px max(20px,env(safe-area-inset-left)) 60px}
+a{color:var(--acc)}
+h1{font-size:clamp(28px,5vw,40px);line-height:1.1;margin:0 0 6px;letter-spacing:-.01em}h1 span{color:var(--acc)}
+p.sub{color:var(--dim);margin:0 0 22px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin:0 0 14px}
+h2{font-size:1.05rem;margin:0 0 10px;color:var(--acc)}
+.dim{color:var(--dim)}label{display:block;margin:6px 0 2px;color:var(--dim);font-size:.85rem}
+select,input[type=file]{font:inherit;color:var(--fg);background:#0e1519;border:1px solid var(--line);border-radius:8px;padding:7px 9px;max-width:100%}
+button{font:inherit;border:1px solid var(--acc);background:var(--acc);color:var(--accfg);border-radius:9px;padding:9px 16px;cursor:pointer;font-weight:650}
+button.alt{background:#1b252c;color:var(--fg);border-color:var(--line);font-weight:400}
+button:disabled{opacity:.4;cursor:not-allowed}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:12px}
+#grid{display:grid;grid-template-columns:repeat(16,1fr);gap:3px;margin-top:12px}#grid i{height:14px;border-radius:3px;background:var(--line)}#grid i.ok{background:var(--ok)}#grid i.cur{background:var(--acc)}#grid i.bad{background:var(--bad)}
+#log{white-space:pre-wrap;font:12px/1.5 ui-monospace,Consolas,monospace;max-height:180px;overflow:auto;color:var(--dim);margin-top:8px}
 #meter{height:8px;background:var(--line);border-radius:4px;overflow:hidden;width:200px}#meter div{height:100%;width:0;background:var(--ok)}
+.ok{color:var(--ok)}.bad{color:var(--bad)}
 </style></head><body><main>
 <p><a href="./">&larr; Firmware installer</a> &middot; <a href="bank.html">Bank uploader</a> &middot; <a href="help.html">Help</a></p>
-<h1>FM-2000 DWGS waves</h1>
-<p class="dim">The FM-2000 ships with generic stand-in waves for the 64 DWGS waveforms. If you own a Korg MS-2000 / MS-2000R, this page measures the waves from your own unit, saves them on your computer and sends them to your FM-2000.</p>
+<h1><span>FM-2000</span> DWGS waves</h1>
+<p class="sub">The FM-2000 ships with generic stand-in waves for the 64 DWGS waveforms. If you own a Korg MS-2000 / MS-2000R, this page measures the waves from your own unit, saves them on your computer and sends them to your FM-2000.</p>
 <div class="card"><h2>Please read</h2>
 <p>The wave data is created here, in your browser, from your own instrument. It is never uploaded to any server and is not part of the FM-2000 firmware. It is for use with your own FM-2000 only; please do not share the saved file. This is not legal advice.</p>
 <p class="dim">Needs Chrome or Edge (Web MIDI with SysEx and audio input). Connect the MS-2000 audio output to your audio interface, with the MIDI in/out connected as well. Overwrites the MS-2000's current edit buffer, not your stored programs.</p></div>
@@ -140,12 +145,13 @@ $('send').onclick=async()=>{
             rb='; read back: '+nd+' of '+W.PAYLOAD+' bytes differ'+(nd?', first at '+first+' (unit '+d.slice(first,first+6)+' / sent '+Array.from(p.slice(first,first+6))+')':'');}
           else rb='; read-back not available ('+(R1?'reply 0x'+R1[5].toString(16):'no reply')+')';
           why='check sum differs (unit '+got+', sent '+want+rb+(m>=0?'; the unit value equals what I sent for wave '+m:'')+'; asked again after 1.2 s: '+g2+')';continue;}
-        why='';if(w<4)log('Wave '+w+': upload reply '+Math.round(t1-t0)+' ms, check reply '+Math.round(performance.now()-t1)+' ms'+(t?', try '+(t+1):''));break;
+        why='';break;
       }
       if(why){bad++;log('Wave '+w+': '+why);}else ok++;
       out.textContent='Sent '+(ok+bad)+' of '+waves.filter(Boolean).length+' ...';
     }
     await fmAsk(cmd(0x22,1),[0x62],8000);
+    log(stopSend?'Stopped after '+ok+' waves.':bad?ok+' waves uploaded and checked, '+bad+' failed.':'All '+ok+' waves uploaded and checked.');
     out.textContent=(stopSend?'Stopped. ':'')+ok+' waves stored and checked'+(bad?', '+bad+' failed':'')+(cap<64?'. This unit only has room for '+cap+' waves.':'.');
   }catch(e){out.textContent='Error: '+e.message;}
   $('sstop').disabled=true;updateSend();

@@ -4,10 +4,10 @@
 #include "ms1_size.h"
 #define C_BG RGB(0, 0, 0)
 #define C_TXT RGB(255, 255, 255)
-#define C_NUM RGB(0, 255, 255)
+#define C_NUM ACC(255)
 #define C_AMB RGB(255, 165, 0)
 #define C_GREY RGB(175, 175, 175)
-#define C_SEL RGB(0, 70, 90)
+#define C_SEL ACC(70)
 
 MS1_SZ static void rows(struct gfx *g, const struct view *v, int y0, int step) {
   for (int i = 0; i < v->nrows && i < 7; i++) {
@@ -24,9 +24,9 @@ MS1_SZ static void steps(struct gfx *g, const struct view *v) {
   for (int i = 0; i < 16; i++) {
     const int x = x0 + i * w, h = (int)v->sv[i] * 45 / 63;
     if (i == v->sstep) gfx_rect(g, x, 55, w, 99, C_SEL);
-    if (h > 0) gfx_rect(g, x + 2, cy - h, w - 4, h, i == v->sstep ? C_NUM : RGB(0, 170, 170));
-    else if (h < 0) gfx_rect(g, x + 2, cy + 1, w - 4, -h, i == v->sstep ? C_NUM : RGB(0, 170, 170));
-    else gfx_rect(g, x + 3, cy - 1, w - 6, 3, i == v->sstep ? C_NUM : RGB(0, 170, 170));
+    if (h > 0) gfx_rect(g, x + 2, cy - h, w - 4, h, i == v->sstep ? C_NUM : ACC(170));
+    else if (h < 0) gfx_rect(g, x + 2, cy + 1, w - 4, -h, i == v->sstep ? C_NUM : ACC(170));
+    else gfx_rect(g, x + 3, cy - 1, w - 6, 3, i == v->sstep ? C_NUM : ACC(170));
     if (i == v->splay) gfx_rect(g, x + 1, 56, w - 2, 3, RGB(0, 255, 0));   /* playing step marker */
   }
 }
@@ -55,21 +55,17 @@ MS1_SZ static void roll(struct gfx *g, const struct view *v) {
   gfx_frame(g, x0, 54, 16 * w, 101, RGB(90, 90, 90));
   if (v->sstep >= 0) gfx_frame(g, x0 + v->sstep * w, 55, w + 1, 99, C_TXT);   /* cursor (not on this page: none) */
 }
-/* Song: the entries of the chain, 7 at a time in the same box as the roll.  pv = "01  P3", rows[].val = "x2", sv = -2 beyond the song length, sel = cursor row, splay = row playing. */
+/* Song: the entries of the chain as eight tiles (two rows of four) in the box of the roll.  pv[j] = "P3", pv[8 + j] = "x2" / "2/4" while it plays, sv = -2 beyond the song length, sel = cursor tile, splay = tile playing,
+   phl = number of the first tile - 1. */
 MS1_SZ static void songlist(struct gfx *g, const struct view *v) {
-  const int x0 = 8, y0 = 55, rh = 14, w = 224;
-  gfx_frame(g, x0, 54, w, 101, RGB(90, 90, 90));
-  for (int i = 0; i < 7; i++) {
-    const int y = y0 + i * rh, dim = v->sv[i] == -2;
-    if (i == v->sel) gfx_rect(g, x0 + 1, y, w - 2, rh, C_SEL);
-    if (i == v->splay) gfx_rect(g, x0 + 1, y, 4, rh, RGB(0, 255, 0));
-    if (v->pv[i][0] && !dim) {
-      gfx_text(g, &gfont_small, 22, y + 1, v->pv[i], C_TXT, GA_LEFT);
-      gfx_text(g, &gfont_small, 224, y + 1, v->rows[i].val, C_NUM, GA_RIGHT);
-    } else if (v->pv[i][0]) {
-      gfx_text(g, &gfont_small, 22, y + 1, v->pv[i], RGB(70, 70, 70), GA_LEFT);
-      gfx_text(g, &gfont_small, 224, y + 1, v->rows[i].val, RGB(70, 70, 70), GA_RIGHT);
-    }
+  for (int i = 0; i < 8; i++) {
+    const int x = 8 + (i & 3) * 57, y = 54 + (i >> 2) * 52, w = 53, h = 48, dim = v->sv[i] == -2, pl = i == v->splay;
+    char n[4]; const int e = v->phl + i + 1; n[0] = (char)('0' + e / 10); n[1] = (char)('0' + e % 10); n[2] = 0;
+    gfx_rect(g, x, y, w, h, pl ? RGB(6, 52, 14) : dim ? C_BG : ACC(40));
+    gfx_frame(g, x, y, w, h, pl ? RGB(0, 255, 0) : dim ? RGB(45, 45, 45) : ACC(110));
+    if (i == v->sel) gfx_frame(g, x - 2, y - 2, w + 4, h + 4, C_NUM);
+    gfx_text(g, &gfont_small, x + 4, y + 2, n, dim ? RGB(70, 70, 70) : RGB(130, 136, 140), GA_LEFT);
+    if (!dim) { gfx_text(g, &gfont_large, x + w / 2, y + 13, v->pv[i], C_TXT, GA_CENTER); gfx_text(g, &gfont_small, x + w / 2, y + 34, v->pv[8 + i], pl ? RGB(0, 255, 0) : C_NUM, GA_CENTER); }
   }
 }
 MS1_SZ static void name(struct gfx *g, const struct view *v) {
@@ -83,7 +79,7 @@ MS1_SZ static void name(struct gfx *g, const struct view *v) {
   rows(g, v, 104, 24);
 }
 /* Signal path (kind 5): the whole 240x240 screen, two screens chosen with ALGORITHM (v->sel 0 audio path, 1 modulation).  Text slots are described in ms1_ui.c (gfx_path). */
-#define C_BOX RGB(0, 200, 230)
+#define C_BOX ACC(200)
 #define C_OFF RGB(100, 104, 108)
 #define C_HL RGB(255, 128, 0)
 MS1_SZ static void pbox(struct gfx *g, int x, int y, int w, int h, int st, const char *title) {   /* st 0 normal, 1 highlighted (orange, thicker), 2 greyed */
@@ -179,7 +175,7 @@ MS1_SZ void scene_splash(struct gfx *g, uint32_t ms, const char *ver) {
   int vis = (int)(ms * (uint32_t)N / 500U); vis = vis > N ? N : vis;
   gfx_clear(g, C_BG);
   gfx_rect(g, X0, CY, (N - 1) * DX + 1, 1, fadec(RGB(60, 60, 60), fade));
-  for (int i = 0; i + 1 < vis; i++) gfx_line(g, (float)(X0 + i * DX), (float)yv[i], (float)(X0 + (i + 1) * DX), (float)yv[i + 1], 6.f, fadec(RGB(0, 55, 62), fade));
+  for (int i = 0; i + 1 < vis; i++) gfx_line(g, (float)(X0 + i * DX), (float)yv[i], (float)(X0 + (i + 1) * DX), (float)yv[i + 1], 6.f, fadec(ACC(55), fade));
   for (int i = 0; i + 1 < vis; i++) gfx_line(g, (float)(X0 + i * DX), (float)yv[i], (float)(X0 + (i + 1) * DX), (float)yv[i + 1], 2.4f, fadec(C_NUM, fade));
   if (vis > 0 && vis < N) gfx_disc(g, (float)(X0 + (vis - 1) * DX), (float)yv[vis - 1], 3.5f, C_TXT);
   gfx_text(g, &gfont_large, 120, 16, "FM-2000", fadec(C_TXT, ta), GA_CENTER);

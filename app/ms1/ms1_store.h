@@ -15,7 +15,7 @@ int ms1_store_poll(uint32_t now_ms, int force);
 uint16_t ms1_crc16(const uint8_t *data, unsigned bytes);
 
 /* Global settings (MIDI channel, master tune, transpose), kept in the sector after the 128 program slots. */
-struct ms1_globals { uint8_t midiCh; int8_t tune, transpose, clock; uint8_t patAuto, songLoop; };   /* songLoop: 1 = the song starts again after its last entry, 0 = it stops */
+struct ms1_globals { uint8_t midiCh; int8_t tune, transpose, clock; uint8_t patAuto, songLoop, theme; };   /* theme: accent colour 0..5 (see ms1_scene.h) */   /* songLoop: 1 = the song starts again after its last entry, 0 = it stops */
    /* patAuto: 1 = the pattern is saved automatically (default), 0 = only with SAVE on the pattern page */   /* clock: 0 internal, 1 external (MIDI clock), 2 auto */   /* midiCh 0 = omni, 1..16; tune -50..+50 cents; transpose -12..+12 semitones */
 int ms1_globals_load(struct ms1_globals *g);          /* 0 = stored values, -1 = defaults (omni, 0, 0, internal clock, pattern auto-save on) */
 void ms1_globals_save(const struct ms1_globals *g);   /* queued; written 800 ms after the last change when the flash has room for the extra sector */
@@ -25,7 +25,7 @@ void ms1_globals_save(const struct ms1_globals *g);   /* queued; written 800 ms 
  * working pattern of the earlier versions. */
 #define MS1_PAT_BYTES 200
 #define MS1_PAT_SLOTS 32
-#define MS1_SONG_MAX 64
+#define MS1_SONG_MAX 16        /* song entries (two pages of eight tiles); the stored record still has room for 64, see ms1_song_load */
 struct ms1_song { uint8_t len, on; uint8_t slot[MS1_SONG_MAX], reps[MS1_SONG_MAX]; uint8_t cur; };   /* len entries of (pattern slot, repeats 1..16); on = PLAY/STOP plays the song; cur = the slot being edited (not part of the comparison for "modified") */
 int ms1_pattern_load(unsigned slot, uint8_t out[MS1_PAT_BYTES]);          /* 0 = stored pattern (or the queued one), -1 = none or corrupt */
 void ms1_pattern_save(unsigned slot, const uint8_t in[MS1_PAT_BYTES]);    /* queued */

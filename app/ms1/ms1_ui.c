@@ -18,7 +18,7 @@ enum { ROWS = 15, CELL_H = 16 };   /* the screen is sent as 15 bands of 16 rows 
 #define COL_GREEN 0x07E0
 #define COL_GREY 0xAD55
 
-#define MS1_SHOWN_VERSION "1.3.3"
+#define MS1_SHOWN_VERSION "1.3.4"
 static uint16_t dirty_rows;
 static uint8_t splash_on; static uint32_t splash_t0, splash_ms;   /* power-up splash, about 1.5 s; any button or key skips it */
 static uint16_t band[FM1_SCREEN_WIDTH * CELL_H] __attribute__((aligned(32)));
@@ -155,7 +155,7 @@ MS1_SZ static void pat_goto(int to, uint32_t now) {   /* move the cursor (wrappi
 static const char *const mode_names[4] = {"SINGLE", "SPLIT", "LAYER", "VOCODR"};
 
 static unsigned page_i = PAGE_HOME, timbre, octave_shift = 2;   /* 2 = centre of 0..4 */
-static uint32_t prev_buttons, prev_keys, last_stats, armed_until;
+static uint32_t prev_buttons, prev_keys, last_stats, armed_until, clr_until;   /* clr_until: a hold of SAVE on the pattern page asked to clear it; a second SAVE press before this time does it */
 static uint8_t key_note[27];
 static unsigned state_dirty = 1;
 static unsigned boot_done;
@@ -207,9 +207,9 @@ MS1_SZ static int param_get(const struct param *pr, const uint8_t *p, const uint
 MS1_SZ static unsigned band_mask(int y0, int y1) { unsigned m = 0; for (int b = y0 / 16; b <= (y1 - 1) / 16 && b < 15; ++b) m |= 1U << b; return m; }
 MS1_SZ static unsigned gfx_dirty(const struct view *a, const struct view *b) {   /* bands whose content differs */
     unsigned m = 0;
-    if (a->kind != b->kind || a->graph != b->graph || ((a->kind || a->graph) && memcmp(a->title, b->title, sizeof a->title))) return 0x7FFFU;
+    if (a->theme != b->theme || a->kind != b->kind || a->graph != b->graph || ((a->kind || a->graph) && memcmp(a->title, b->title, sizeof a->title))) return 0x7FFFU;
     if (a->kind == 5) return (a->sel != b->sel || a->pen != b->pen || a->phl != b->phl || memcmp(a->pv, b->pv, sizeof a->pv)) ? 0x7FFFU : 0U;   /* signal path: the whole screen, nothing else is shown */
-    if (memcmp(a->slot, b->slot, sizeof a->slot) || memcmp(a->mode, b->mode, sizeof a->mode) || memcmp(a->name, b->name, sizeof a->name) || a->ovr != b->ovr) m |= band_mask(0, 48);
+    if (memcmp(a->slot, b->slot, sizeof a->slot) || memcmp(a->mode, b->mode, sizeof a->mode) || memcmp(a->name, b->name, sizeof a->name) || a->ovr != b->ovr || a->pg != b->pg || a->pgn != b->pgn || memcmp(a->pn, b->pn, sizeof a->pn) || memcmp(a->pt, b->pt, sizeof a->pt)) m |= band_mask(0, 48);
     if (a->kind == 1 || a->kind == 3) {
         if (memcmp(a->rows, b->rows, sizeof a->rows) || memcmp(a->hint, b->hint, sizeof a->hint) || memcmp(a->edname, b->edname, sizeof a->edname) || a->sel != b->sel) m |= band_mask(52, 206);
         if (memcmp(a->notice, b->notice, sizeof a->notice)) m |= band_mask(201, 222);
@@ -227,7 +227,7 @@ MS1_SZ static unsigned gfx_dirty(const struct view *a, const struct view *b) {  
         for (unsigned i = 0; i < 4; ++i) if (memcmp(&a->k[i], &b->k[i], sizeof a->k[i])) m |= band_mask(158, 201);
         if (memcmp(a->title, b->title, sizeof a->title) || memcmp(a->notice, b->notice, sizeof a->notice)) m |= band_mask(201, 222);
     } else if (a->kind == 6) {
-        if (memcmp(a->pv, b->pv, sizeof a->pv) || memcmp(a->rows, b->rows, sizeof a->rows) || memcmp(a->sv, b->sv, sizeof a->sv) || a->sel != b->sel || a->splay != b->splay) m |= band_mask(52, 158);
+        if (memcmp(a->pv, b->pv, sizeof a->pv) || memcmp(a->rows, b->rows, sizeof a->rows) || memcmp(a->sv, b->sv, sizeof a->sv) || a->sel != b->sel || a->splay != b->splay || a->phl != b->phl) m |= band_mask(52, 158);
         for (unsigned i = 0; i < 4; ++i) if (memcmp(&a->k[i], &b->k[i], sizeof a->k[i])) m |= band_mask(158, 201);
         if (memcmp(a->title, b->title, sizeof a->title) || memcmp(a->notice, b->notice, sizeof a->notice)) m |= band_mask(201, 222);
     } else {
@@ -263,6 +263,7 @@ MS1_SZ static void gfx_custom(struct view *v, const uint8_t *p, const uint8_t *t
         const int play = ms1_app_play_step();   /* the step of this pattern that sounds now (-1 none) */
         const unsigned pg = (play >= 0 && (int32_t)(now - pat_hold) >= 0 ? (unsigned)play : sel_pat) >> 4, first = pg << 4;   /* the page of 16 steps shown */
         { char *t = v->title; strcpy(t, "PATTERN P"); t += 9; t = num(t, (int)ms1_app_pat_slot() + 1, 0, 0); if (pt->steps > 16) { *t++ = ' '; t = num(t, (int)pg + 1, 0, 0); *t++ = '/'; t = num(t, (int)pat_span() >> 4, 0, 0); } if (ms1_app_pat_modified()) { *t++ = ' '; *t++ = '*'; } *t = 0; }   /* "PATTERN P2 2/4 *": slot, page, and not stored yet */
+        num(v->pn, (int)((play >= 0 && (int32_t)(now - pat_hold) >= 0 ? (unsigned)play : sel_pat) + 1U), 0, 0)[0] = 0; v->pt[0] = '/'; *num(v->pt + 1, pt->steps, 0, 0) = 0;
         v->kind = 4; v->sstep = sel_pat >> 4 == pg ? (int)(sel_pat - first) : -1; v->splay = play >= (int)first && play < (int)first + 16 ? play - (int)first : -1;
         for (unsigned j = 0; j < 16; ++j) { const unsigned k = first + j; const int nk = pt->note[k], r = nk - base; v->sv[j] = (int8_t)(k >= pt->steps ? -2 : !nk ? -1 : r < 0 ? 0 : r > 23 ? 23 : r); v->plen[j] = (uint8_t)(nk && k < pt->steps ? ms1_pat_len(pt, k) : 1); v->poff[j] = nk && k < pt->steps ? pt->off[k] : 0; }
         v->k[0].label = "Note";
@@ -274,23 +275,26 @@ MS1_SZ static void gfx_custom(struct view *v, const uint8_t *p, const uint8_t *t
         v->k[3].label = "Tempo"; v->k[3].v = (float)(pt->tempo - 40) / 200.f; o = v->k[3].text; o = num(o, pt->tempo, 0, 0); *o = 0;
     } else if (page_i == PAGE_SONG) {
         const struct ms1_song *sg = ms1_app_song(); const int pos = ms1_app_song_pos();
-        const unsigned first = sel_song / 7U * 7U, cur = sel_song < sg->len ? sel_song : sg->len - 1U;
+        const unsigned first = sel_song / 8U * 8U, cur = sel_song < sg->len ? sel_song : sg->len - 1U;
         { char *t = v->title; strcpy(t, "SONG "); t += 5; t = num(t, (int)cur + 1, 0, 0); *t++ = '/'; t = num(t, sg->len, 0, 0); if (ms1_app_song_modified()) { *t++ = ' '; *t++ = '*'; } *t = 0; }   /* "SONG 3/12 *": entry under the cursor, length, not stored yet */
-        v->kind = 6; v->nrows = 7; v->sel = (int)(cur - first); v->splay = pos >= (int)first && pos < (int)first + 7 ? pos - (int)first : -1;
-        for (unsigned j = 0; j < 7; ++j) {
+        v->kind = 6; v->nrows = 8; v->sel = (int)(cur - first); v->phl = (int)first; v->splay = pos >= (int)first && pos < (int)first + 8 ? pos - (int)first : -1;   /* eight tiles, two rows of four: pv[j] = "P3", pv[8 + j] = "x2" (or "2/4": pass of the repeats while it plays) */
+        for (unsigned j = 0; j < 8; ++j) {
             const unsigned k = first + j;
             if (k >= MS1_SONG_MAX) { v->sv[j] = -2; continue; }
-            o = v->pv[j]; if (k < 9) *o++ = '0'; o = num(o, (int)k + 1, 0, 0); *o++ = ' '; *o++ = ' '; *o++ = 'P'; o = num(o, sg->slot[k] + 1, 0, 0); *o = 0;
-            o = v->rows[j].val; *o++ = 'x'; o = num(o, sg->reps[k], 0, 0); *o = 0;
+            o = v->pv[j]; *o++ = 'P'; o = num(o, sg->slot[k] + 1, 0, 0); *o = 0;
+            o = v->pv[8 + j]; if ((int)j == v->splay) { o = num(o, ms1_app_song_rep() + 1, 0, 0); *o++ = '/'; } else *o++ = 'x';
+            o = num(o, sg->reps[k], 0, 0); *o = 0;
             v->sv[j] = (int8_t)(k < sg->len ? 0 : -2);
         }
         v->k[0].label = "Slot"; v->k[0].v = (float)sg->slot[cur] / 31.f; o = v->k[0].text; *o++ = 'P'; o = num(o, sg->slot[cur] + 1, 0, 0); *o = 0;
         v->k[1].label = "Repeat"; v->k[1].v = (float)(sg->reps[cur] - 1) / 15.f; o = v->k[1].text; o = num(o, sg->reps[cur], 0, 0); *o = 0;
-        v->k[2].label = "Length"; v->k[2].v = (float)(sg->len - 1) / 63.f; o = v->k[2].text; o = num(o, sg->len, 0, 0); *o = 0;
+        v->k[2].label = "Length"; v->k[2].v = (float)(sg->len - 1) / (float)(MS1_SONG_MAX - 1); o = v->k[2].text; o = num(o, sg->len, 0, 0); *o = 0;
         v->k[3].label = "Play"; v->k[3].is_name = 1; v->k[3].v = sg->on ? 1.f : 0.f; strcpy(v->k[3].text, sg->on ? "Song" : "Pattern");
     } else if (page_i == PAGE_SYSTEM) {
         v->kind = 1;
-        put_row(v, "Pattern save", ms1_app_globals()->patAuto ? "Auto" : "Manual", 0); put_row(v, "Song mode", ms1_app_globals()->songLoop ? "Loop" : "Once", 0); strcpy(v->hint, "KNOB 1: save   KNOB 2: song");
+        put_row(v, "Pattern save", ms1_app_globals()->patAuto ? "Auto" : "Manual", 0); put_row(v, "Song mode", ms1_app_globals()->songLoop ? "Loop" : "Once", 0);
+        { static const char *const tn[MS1_THEMES] = { "Cyan", "Amber", "Green", "Magenta", "Ice", "Red" }; put_row(v, "Theme", tn[ms1_app_globals()->theme < MS1_THEMES ? ms1_app_globals()->theme : 0], 0); }
+        strcpy(v->hint, "K1 save  K2 song  K3 theme");
         o = b; o = num(o, (int)stat_peak_pct, 0, 0); *o++ = '%'; *o = 0; put_row(v, "Peak DSP load", b, stat_peak_pct > 90 ? COL_RED : 0);
         o = b; o = num(o, (int)stat_over_raw, 0, 0); *o = 0; put_row(v, "Overruns", b, stat_over_raw ? COL_RED : 0);
         put_row(v, "Firmware", MS1_SHOWN_VERSION, 0);   /* shown version; FM1_RELEASE_VERSION must stay "Vnn" for the SDK build and updater */
@@ -394,8 +398,10 @@ MS1_SZ static void home_fill(struct view *v) {   /* the HOME screen: the scope s
     for (unsigned i = 0; i < 112U; ++i) { const int x = w[i] * 110 / m; last_wave[i] = v->wave[i] = (int8_t)(x > 127 ? 127 : x < -127 ? -127 : x); }
 #undef TB
 }
+MS1_SZ static void page_group(unsigned p, unsigned *first, unsigned *count);
 MS1_SZ static void gfx_build(struct view *v, const uint8_t *p, const uint8_t *t, const char *sn, uint32_t now) {
-    memset(v, 0, sizeof *v);
+    memset(v, 0, sizeof *v); v->theme = ms1_app_globals()->theme;
+    { unsigned gf, gc; page_group(page_i, &gf, &gc); v->pg = (uint8_t)(page_i - gf); v->pgn = (uint8_t)gc; }
     strcpy(v->slot, sn); strcpy(v->mode, mode_names[(p[16] >> 4) & 3]); memcpy(v->name, p, 12);
     v->timbre[0] = 'T'; v->timbre[1] = (char)('1' + timbre);
     strcpy(v->voice, assign_names[(t[1] >> 6) & 3]);
@@ -514,6 +520,10 @@ void ms1_ui_get_state(uint8_t o[4]) { o[0] = (uint8_t)page_i; o[1] = (uint8_t)ti
 #ifdef FM1_HOST_TEST
 void groove_pages_forget(void) { memset(group_last, 0, sizeof group_last); }
 #ifdef FM1_HOST_TEST
+#ifdef FM1_HOST_TEST
+unsigned ms1_ui_pat_cursor(void) { return page_i == PAGE_PAT ? (sel_pat & 63U) + 1U : 0U; }   /* the pattern step under the cursor (1..64), 0 when the pattern page is not shown */
+void ms1_ui_pat_reset(void) { sel_pat = 0; sel_song = 0; rec_on = 0; }   /* browser prototype only: the pattern cursor and record mode back to the start (see ms1_app_pat_reset_all) */
+#endif
 void ms1_ui_set_state(unsigned page, unsigned tb, unsigned oct, unsigned last) { if (page < NPAGES) page_i = page; timbre = tb & 1U; if (oct <= 4) octave_shift = oct; if (last <= 13) last_edit = (uint8_t)last; state_dirty = 1; }   /* browser copy only */
 #endif
 const struct view *groove_view(void) { return &shown_v; }   /* the browser demo runner reads the page title, slot, name and the four knob labels / value texts */
@@ -627,12 +637,15 @@ MS1_SZ void groove_screen_control(void) {
     if (pressed & (1U << 8)) { page_i = PAGE_HOME; state_dirty = 1; }   /* HOME: the scope */
     {   /* SAVE: a short press (on release) stores the program, asking for a second press; holding it 0.5 s opens the program pages (name, store to / delete / init) */
         static struct hbtn hb; const int r = hbtn_step(&hb, 9, c.buttons, pressed, prev_buttons, now);
-        if (r == 1) {
+        if (r == 1 && page_i == PAGE_PAT) { armed_until = 0; clr_until = now + 2000U; ms1_app_notify("CLEAR PATTERN? SAVE"); state_dirty = 1; }   /* holding SAVE on the pattern page: clear it (confirmed by a SAVE press), not the program pages */
+        else if (r == 1) {
             armed_until = 0;
             dest_slot = ms1_app_slot() < 0 ? 0U : (unsigned)ms1_app_slot();
             goto_page(PAGE_NAME, 2); ms1_app_notify("PROGRAM SETTINGS"); state_dirty = 1;
         }
-        if (r == 2) {
+        if (r == 2 && page_i == PAGE_PAT && clr_until && (int32_t)(clr_until - now) > 0) { clr_until = 0; armed_until = 0; ms1_app_pat_clear(now); ms1_app_notify("PATTERN CLEARED"); state_dirty = 1; }
+        else if (r == 2) {
+            clr_until = 0;
             {
                 static uint8_t armed_pat;   /* the first press was on the pattern page: SAVE there stores the pattern, not the program */
                 const uint8_t pp = page_i == PAGE_PAT || page_i == PAGE_SONG;
@@ -722,6 +735,7 @@ MS1_SZ void groove_screen_control(void) {
     } else if (page_i == PAGE_SYSTEM) {
         if (c.encoders[2]) { struct ms1_globals g = *ms1_app_globals(); const uint8_t a = c.encoders[2] > 0; if (a != g.patAuto) { g.patAuto = a; ms1_app_set_globals(&g); state_dirty = 1; } }   /* KNOB 1: pattern auto-save */
         if (c.encoders[3]) { struct ms1_globals g = *ms1_app_globals(); const uint8_t a = c.encoders[3] > 0; if (a != g.songLoop) { g.songLoop = a; ms1_app_set_globals(&g); state_dirty = 1; } }   /* KNOB 2: song loops / plays once */
+        if (c.encoders[4]) { struct ms1_globals g = *ms1_app_globals(); const int t = (int)g.theme + (c.encoders[4] > 0 ? 1 : -1); g.theme = (uint8_t)(t < 0 ? MS1_THEMES - 1 : t >= MS1_THEMES ? 0 : t); ms1_app_set_globals(&g); state_dirty = 1; }   /* KNOB 3: accent colour */
     } else if (page_i == PAGE_NAME) {
         if (c.encoders[2]) { int v = (int)name_pos + (c.encoders[2] > 0 ? 1 : -1); name_pos = (unsigned)(v < 0 ? 11 : v > 11 ? 0 : v); state_dirty = 1; }
         if (c.encoders[4]) { name_pos = c.encoders[4] > 0 ? 11U : 0U; state_dirty = 1; }   /* KNOB 3: jump to the last / first character */

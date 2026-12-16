@@ -31,6 +31,7 @@ struct ms1_song *ms1_app_song(void) { return &song; }
 unsigned ms1_app_pat_slot(void) { return pat_slot; }
 int ms1_app_pat_modified(void) { return pat_mod; }
 int ms1_app_song_modified(void) { return song_mod; }
+int ms1_app_song_rep(void) { return sp_rep; }   /* the pass of the playing entry's repeats, 0 = first */
 int ms1_app_running(void) { return pat.run || sng.run; }
 int ms1_app_song_pos(void) { return sng.run && !sng.fin ? (int)sp_pos : -1; }
 static unsigned sp_slot_now(void);
@@ -45,6 +46,16 @@ MS1_SZ void ms1_app_pat_select(unsigned slot) {   /* the slot to edit: what was 
     uint8_t r[MS1_PAT_BYTES]; ms1_pat_pack(&pat, r); if (memcmp(r, pat_saved, sizeof r)) ms1_pattern_save(pat_slot, r);
     pat_load_slot(slot); song.cur = (uint8_t)slot;
 }
+#ifdef FM1_HOST_TEST
+void ms1_app_pat_reset_all(void) {   /* browser prototype only (never in the firmware): every pattern slot empty, slot 1 being edited, so a recorded script replays from the same start */
+    struct ms1_pat b; ms1_pat_init(&b); uint8_t r[MS1_PAT_BYTES]; ms1_pat_pack(&b, r); ms1_app_pat_stop();
+    for (unsigned s = 0; s < MS1_PAT_SLOTS; s++) ms1_pattern_save(s, r);
+    pat_load_slot(0); song.cur = 0;
+}
+void ms1_app_pat_dump(uint8_t *o) {   /* all slots, MS1_PAT_BYTES each (the one being edited from memory) */
+    for (unsigned s = 0; s < MS1_PAT_SLOTS; s++) { if (s == pat_slot) ms1_pat_pack(&pat, o + s * MS1_PAT_BYTES); else if (ms1_pattern_load(s, o + s * MS1_PAT_BYTES) != 0) memset(o + s * MS1_PAT_BYTES, 0, MS1_PAT_BYTES); }
+}
+#endif
 static uint8_t sp_slot;   /* the slot the song player plays now */
 static struct ms1_globals glob;   /* (defined again below with the other settings) */
 static unsigned sp_slot_now(void) { return sp_slot; }
@@ -64,6 +75,7 @@ MS1_SZ void ms1_app_pat_save(uint32_t now) {   /* SAVE on the pattern page: writ
     uint8_t r[MS1_PAT_BYTES]; ms1_pat_pack(&pat, r); memcpy(pat_saved, r, sizeof r); pat_mod = 0; ms1_pattern_save(pat_slot, r);
     (void)ms1_store_poll(now, 1); (void)ms1_store_poll(now, 1);   /* the second call writes the sector when the first one had a program write to finish */
 }
+MS1_SZ void ms1_app_pat_clear(uint32_t now) { ms1_pat_blank(&pat); ms1_app_pat_save(now); }   /* the player state is not touched: notes already sounding end as scheduled */
 MS1_SZ void ms1_app_song_save(uint32_t now) { song_saved = song; song_mod = 0; ms1_song_save(&song); (void)ms1_store_poll(now, 1); (void)ms1_store_poll(now, 1); }
 MS1_SZ void ms1_app_pat_toggle(uint32_t now) {   /* start / stop: the song when song mode is on, else the pattern being edited */
     if (pat.run || sng.run) { ms1_pat_stop(&pat, pat_note); ms1_pat_stop(&sng, pat_note); }

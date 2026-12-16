@@ -71,21 +71,21 @@ MS1_SZ int ms1_store_clear(unsigned slot) {
 static struct ms1_globals g_pending; static uint8_t g_dirty; static uint32_t g_changed_at;
 MS1_SZ static int globals_ok(void) { return fm1_flash_size() >= (SECTORS + 1U) * FM1_FLASH_SECTOR_BYTES; }
 MS1_SZ int ms1_globals_load(struct ms1_globals *g) {
-    g->midiCh = 0; g->tune = 0; g->transpose = 0; g->clock = 0; g->patAuto = 1; g->songLoop = 1;
+    g->midiCh = 0; g->tune = 0; g->transpose = 0; g->clock = 0; g->patAuto = 1; g->songLoop = 1; g->theme = 0;
     if (!globals_ok()) return -1;
     uint8_t r[RECORD];
     if (fm1_flash_read(SECTORS * FM1_FLASH_SECTOR_BYTES, r, sizeof r) != FM1_FLASH_OK) return -1;
     if (r[0] != 'M' || r[1] != 'S' || r[2] != '1' || r[3] != 'G' || r[4] != 1) return -1;
     if (((r[254] << 8) | r[255]) != ms1_crc16(r, 254)) return -1;
     if (r[5] > 16 || (int8_t)r[6] < -50 || (int8_t)r[6] > 50 || (int8_t)r[7] < -12 || (int8_t)r[7] > 12) return -1;
-    g->midiCh = r[5]; g->tune = (int8_t)r[6]; g->transpose = (int8_t)r[7]; g->clock = r[8] <= 2 ? (int8_t)r[8] : 0; g->patAuto = r[9] != 0; g->songLoop = r[10] != 0;   /* older records have 0xFF in these: auto-save on, song loops */
+    g->midiCh = r[5]; g->tune = (int8_t)r[6]; g->transpose = (int8_t)r[7]; g->clock = r[8] <= 2 ? (int8_t)r[8] : 0; g->patAuto = r[9] != 0; g->songLoop = r[10] != 0; g->theme = r[11] < 6 ? r[11] : 0;   /* older records have 0xFF in these: auto-save on, song loops */
     return 0;
 }
 MS1_SZ void ms1_globals_save(const struct ms1_globals *g) { g_pending = *g; g_dirty = 1; g_changed_at = fm1_millis(); }
 /* ---- the pattern slots and the song: records after the settings, 256 bytes each, 16 to a sector.  Record 0 = settings, 1..8 = slots 1-8, 9 = the song, 10.. = slots 9-32 ---- */
 static uint8_t p_pending[MS1_PAT_SLOTS][MS1_PAT_BYTES], p_hold; static uint32_t p_dirty;   /* p_dirty: bit per slot that is queued */
 static struct ms1_song s_pending; static uint8_t s_dirty;
-enum { SONG_REC = 9, STORE_RECS = 2 + MS1_PAT_SLOTS, STORE_SECS = (STORE_RECS + 15) / 16 };
+enum { SONG_STORED = 64, SONG_REC = 9, STORE_RECS = 2 + MS1_PAT_SLOTS, STORE_SECS = (STORE_RECS + 15) / 16 };
 MS1_SZ static unsigned slot_rec(unsigned slot) { return slot < 8 ? 1 + slot : 2 + slot; }
 MS1_SZ static int rec_ok(unsigned rec) { return fm1_flash_size() >= (SECTORS + rec / 16 + 1U) * FM1_FLASH_SECTOR_BYTES; }
 MS1_SZ static int rec_read(unsigned rec, uint8_t tag, uint8_t r[RECORD]) {
@@ -108,9 +108,10 @@ MS1_SZ int ms1_song_load(struct ms1_song *s) {
     if (s_dirty) { *s = s_pending; return 0; }
     uint8_t r[RECORD];
     if (rec_read(SONG_REC, 'S', r) != 0) return -1;
-    memcpy(s, r + 8, sizeof *s);
-    if (s->len < 1 || s->len > MS1_SONG_MAX || s->cur >= MS1_PAT_SLOTS) return -1;
-    for (unsigned i = 0; i < MS1_SONG_MAX; i++) if (s->slot[i] >= MS1_PAT_SLOTS || s->reps[i] < 1 || s->reps[i] > 16) return -1;
+    const uint8_t *b = r + 8;   /* the stored record: len, on, slot[64], reps[64], cur (as when songs had 64 entries); a longer song is cut to the first MS1_SONG_MAX entries */
+    if (b[0] < 1 || b[0] > SONG_STORED || b[2 + SONG_STORED * 2] >= MS1_PAT_SLOTS) return -1;
+    s->len = b[0] > MS1_SONG_MAX ? MS1_SONG_MAX : b[0]; s->on = b[1]; s->cur = b[2 + SONG_STORED * 2];
+    for (unsigned i = 0; i < MS1_SONG_MAX; i++) { s->slot[i] = b[2 + i]; s->reps[i] = b[2 + SONG_STORED + i]; if (s->slot[i] >= MS1_PAT_SLOTS || s->reps[i] < 1 || s->reps[i] > 16) return -1; }
     return 0;
 }
 MS1_SZ void ms1_song_save(const struct ms1_song *s) { s_pending = *s; s_dirty = 1; g_changed_at = fm1_millis(); }
@@ -132,10 +133,10 @@ MS1_SZ static void sector_flush(int force) {
         if (!rec_ok(sec * 16U) || fm1_flash_read(base, r, FM1_FLASH_SECTOR_BYTES) != FM1_FLASH_OK) continue;
         if (sec == 0 && gd) {
             memset(r, 0xFF, RECORD);
-            r[0] = 'M'; r[1] = 'S'; r[2] = '1'; r[3] = 'G'; r[4] = 1; r[5] = g_pending.midiCh; r[6] = (uint8_t)g_pending.tune; r[7] = (uint8_t)g_pending.transpose; r[8] = (uint8_t)g_pending.clock; r[9] = g_pending.patAuto; r[10] = g_pending.songLoop;
+            r[0] = 'M'; r[1] = 'S'; r[2] = '1'; r[3] = 'G'; r[4] = 1; r[5] = g_pending.midiCh; r[6] = (uint8_t)g_pending.tune; r[7] = (uint8_t)g_pending.transpose; r[8] = (uint8_t)g_pending.clock; r[9] = g_pending.patAuto; r[10] = g_pending.songLoop; r[11] = g_pending.theme;
             const uint16_t crc = ms1_crc16(r, 254); r[254] = (uint8_t)(crc >> 8); r[255] = (uint8_t)crc; any = 1;
         }
-        if (sd && SONG_REC / 16U == sec) { put_rec(r + (SONG_REC % 16U) * RECORD, 'S', &s_pending, sizeof s_pending); any = 1; }
+        if (sd && SONG_REC / 16U == sec) { { uint8_t b[2 + SONG_STORED * 2 + 1]; memset(b, 0, sizeof b); memset(b + 2 + SONG_STORED, 1, SONG_STORED); b[0] = s_pending.len; b[1] = s_pending.on; b[2 + SONG_STORED * 2] = s_pending.cur; for (unsigned i = 0; i < MS1_SONG_MAX; i++) { b[2 + i] = s_pending.slot[i]; b[2 + SONG_STORED + i] = s_pending.reps[i]; } put_rec(r + (SONG_REC % 16U) * RECORD, 'S', b, sizeof b); } any = 1; }
         for (unsigned i = 0; i < MS1_PAT_SLOTS; i++) if (((pd >> i) & 1U) && slot_rec(i) / 16U == sec) { put_rec(r + (slot_rec(i) % 16U) * RECORD, 'P', p_pending[i], MS1_PAT_BYTES); any = 1; }
         if (!any) continue;
         if (fm1_flash_erase(base) != FM1_FLASH_OK) continue;

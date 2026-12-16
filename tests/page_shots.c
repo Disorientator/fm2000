@@ -55,6 +55,7 @@ static void put_sprite(unsigned page) { for (int y = 0; y < 240; ++y) for (int x
     o[0] = (uint8_t)(((p >> 11) & 31) * 255 / 31); o[1] = (uint8_t)(((p >> 5) & 63) * 255 / 63); o[2] = (uint8_t)((p & 31) * 255 / 31); } }
 /* Page screenshots for the page map download (release/page-map.png).  Host tool, not part of the test run:
  *   gcc -O1 -w -DFM1_HOST_TEST -I sdk/include -I app/ms1 -I app tests/page_shots.c app/midi_router.c <app/ms1/*.c without ms1_keep.c> <a stub for ms1_keep_runtime> -lm -o page_shots
+ *   THEME=1 ./page_shots ...   (the accent colour 0..5 for the sprite sheet: cyan, amber, green, magenta, ice, red)
  *   ./page_shots release/FM2000-Presets.syx 1 pagemap.ppm      (program 2 of the bank, staged with a delay, mod FX, arpeggiator, pattern and song)
  * then: python3 tests/make_pagemap.py pagemap.ppm release/page-map.png.  The firmware's own renderer draws every screen. */
 int main(int argc, char **argv) {
@@ -71,6 +72,7 @@ int main(int argc, char **argv) {
     uint8_t frame[400]; int len; frame[0] = 0xF0; frame[1] = 0x42; frame[2] = 0x30; frame[3] = 0x58; frame[4] = 0x40;
     pack7(prog, 254, frame + 5, &len); frame[5 + len] = 0xF7; fm1_app_sysex(frame, (size_t)(6 + len)); tick(50);
     { uint8_t st[8] = {0xF0, 0x7D, 'M', 'S', '1', 1, 0, 0xF7}; fm1_app_sysex(st, 8); tick(400); uint8_t pc[2] = {0xC0, 0}; fm1_app_midi_received(FM1_MIDI_USB, pc, 2); tick(2500); }
+    if (getenv("THEME")) { struct ms1_globals gg = *ms1_app_globals(); gg.theme = (uint8_t)atoi(getenv("THEME")); ms1_app_set_globals(&gg); tick(50); }
     struct ms1_pat *pt = ms1_app_pat(); pt->steps = 16; { static const uint8_t nt[16] = {60, 0, 63, 65, 0, 67, 65, 0, 60, 62, 0, 63, 0, 67, 70, 0}; for (int i = 0; i < 16; ++i) { pt->note[i] = nt[i]; pt->len[i] = 1; pt->off[i] = 0; } }
     struct ms1_song *sg = ms1_app_song(); sg->len = 4; sg->slot[0] = 0; sg->reps[0] = 2; sg->slot[1] = 1; sg->reps[1] = 1; sg->slot[2] = 0; sg->reps[2] = 4; sg->slot[3] = 2; sg->reps[3] = 1; sg->on = 1;
     tick(40);
